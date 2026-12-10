@@ -77,8 +77,30 @@ public static class AdRecordParser
             ChangedUtc: Timestamp(ad) ?? unorderedFallbackUtc)
         {
             Description = Str(Obj(ad, "description"), "text"),
+            Facets = new AdFacets(
+                Str(Obj(ad, "occupation"), "concept_id"),
+                Str(Obj(ad, "occupation"), "label"),
+                Str(Obj(ad, "occupation_group"), "concept_id"),
+                Str(Obj(ad, "occupation_group"), "label"),
+                Str(Obj(ad, "occupation_field"), "concept_id"),
+                Str(Obj(ad, "occupation_field"), "label"),
+                Str(Obj(ad, "employment_type"), "concept_id"),
+                Str(Obj(ad, "employment_type"), "label"),
+                Str(Obj(ad, "duration"), "concept_id"),
+                Str(Obj(ad, "duration"), "label"),
+                Str(Obj(ad, "employer"), "organization_number"),
+                Bool(ad, "driving_license_required"),
+                Bool(ad, "experience_required")),
         };
     }
+
+    private static bool? Bool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) ? value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null,
+        } : null;
 
     private static string Id(JsonElement ad)
     {
