@@ -4,7 +4,7 @@ The desktop monitor as a local web app. By default it refuses to listen on anyth
 
 Two opt-in additions, described in [pipeline.md](pipeline.md):
 
-- **The job-hunting inbox** (`ARBETSWATCH_PIPELINE=1`, or always in private mode): keep/drop rules, an inbox of new matching ads, a worker API for the owner's own scripts, storage control and export. It adds a fixed list of state-changing routes.
+- **The job-hunting inbox** (`ARBETSWATCH_PIPELINE=1`, or always in private mode): keep/drop rules, a pipeline of new matching ads kept in Postgres, a phone interface at `/app/`, a worker API for the owner's own scripts, storage control and export. It adds a fixed list of state-changing routes.
 - **Private mode** (`ARBETSWATCH_WEB_MODE=private`): one owner's server on a VPS, reachable only over Tailscale. It listens on one configured address for a fixed list of Host names and refuses to start without its worker tokens. It is not a public service: the section "Before hosting" still applies to anything wider.
 
 ```powershell
@@ -50,7 +50,7 @@ Each look overlaps the last by a minute, because the server stamps a sighting wh
 
 | Desktop | Web |
 |---|---|
-| Refresh asks JobStream now | Refresh re-reads the server's cache; the server checks every 5 minutes. No endpoint makes the server fetch anything; the inbox's writes (pipeline.md) only change its own database. |
+| Refresh asks JobStream now | Refresh re-reads the server's cache; the server checks every 5 minutes. No endpoint makes the server fetch anything; the pipeline's writes (pipeline.md) only change its own Postgres schema. |
 | Poll interval, pause | Fixed on the server. |
 | Ctrl+F, Ctrl+S, Ctrl+B, Ctrl+D, … | Single keys (`/`, `s`, `b`, `d`, `j`, `k`, `g`, `l`), so browser shortcuts keep working. |
 | DeepL key typed into Settings, stored with DPAPI | `ARBETSWATCH_DEEPL_KEY` in the server's environment only. |

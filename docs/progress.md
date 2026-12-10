@@ -334,6 +334,29 @@ dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passe
 
 Paused on 2026-12-10 at the user's request: the personal pipeline state will most likely move to Supabase (Postgres) and the phone interface be rebuilt in TypeScript.
 
+### Second round: Postgres, one interface, the data set (same branch, not deployed)
+
+Requested on 2026-12-10: pipeline state in self-hosted Supabase Postgres behind the C# server, one interface for phone and PC in TypeScript with Solid 2 and UI SDK, and the owner's decisions kept as a data set for tuning the rating. Details and the departures from AGENTS.md are in `docs/pipeline.md`.
+
+- Postgres-only store (Npgsql, parameterised SQL, no ORM) in a dedicated schema, numbered migrations under an advisory lock, `deploy/postgres-setup.sql` for the limited role; streamed export with manifest and checksums, restore into an empty schema only; acted-on ads kept for good, pruning only for ads never acted on.
+- Ratings with a required score, model label and preference version (every rating kept); hiding off by default, "no" or below a score, with a what-if over the ads sent to Prepare papers and a weekly check of hidden ads; versioned preference text sent with the triage claim together with balanced recent decisions; optional skip reasons; redo with a note delivered to the documents claim; dated application history with edit and remove, and a confirm-only "no reply" suggestion; the data set (JSON Lines) and activity report (CSV); status with last refresh and PC last seen.
+- `ui/` (Solid 2.0.5, UI SDK 0.1.0-beta.25, Vite, Vitest) served at `/app/` under the server's CSP with one Trusted Types policy; the old `inbox.html` removed; the main page's Inbox link opens `/app/`.
+- CI: `web-linux` runs the Web tests on Postgres 17 and 15 with a missing database a failure; a new `ui` job type-checks, tests and builds the interface; the image builds it in a Node stage.
+
+Validation on Windows 11, Postgres 17 and 15 in local containers:
+
+```text
+dotnet restore --locked-mode → ok; dotnet build -c Release → 0 warnings, 0 errors
+dotnet test (ARBETSWATCH_TEST_PG_REQUIRED=1) → Core 313 passed; Web 227 passed on Postgres 17 and 227 on Postgres 15
+ui: npm ci; npm run check → clean; npm test → 18 passed; npm run build → ok
+node --test tests/web/*.test.mjs → 32 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+docker build → ok (UI built in the Node stage; /app present, inbox.html absent)
+```
+
+- In the built-in browser (Chromium) at 375 × 812 against a trial schema with 30 ads rated over the worker API: prepare and undo from a row; skip with reasons and a note; redo with a note (back to waiting for papers); failed papers with Try again; "I applied", the applied date edited back 7 weeks, the "no reply" banner and its one-tap confirm; preferences saved as version 1; hiding below a score with the what-if (an undone prepare no longer counted, fixed and tested), Review shrinking and Lists → Hidden; the weekly check with both labels; rules: place picker, preview, save; storage: schema size, the Postgres-volume note, the three downloads (ZIP, JSON Lines, CSV with the edited date), clear plan. Markup in titles showed as text; no console errors on the final loads. The main page still renders and its Inbox link opens `/app/`.
+- Not verified: a running self-hosted Supabase (only plain Postgres containers), a real tailnet and phone over HTTPS, Firefox and Safari, the CI workflow on GitHub (the `ui` job and the Postgres matrix haven't run there), and a real browser file download (the downloads were fetched by script).
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.
