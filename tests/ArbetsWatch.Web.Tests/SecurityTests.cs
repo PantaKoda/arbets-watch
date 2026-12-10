@@ -160,6 +160,23 @@ public sealed class SecurityTests
         }
     }
 
+    [Theory]
+    [InlineData("/", "trusted-types 'none'")]
+    [InlineData("/api/ads", "trusted-types 'none'")]
+    [InlineData("/app/", "trusted-types solid")]
+    [InlineData("/APP/assets/missing.js", "trusted-types solid")]
+    [InlineData("/apple", "trusted-types 'none'")]
+    public async Task Only_the_app_may_create_its_one_trusted_types_policy(string path, string expected)
+    {
+        await using var web = await WebFixture.StartAsync();
+
+        var response = await web.Http.GetAsync(path);
+        var csp = string.Join(' ', response.Headers.GetValues("Content-Security-Policy"));
+
+        Assert.EndsWith("require-trusted-types-for 'script'; " + expected, csp, StringComparison.Ordinal);
+        Assert.DoesNotContain("allow-duplicates", csp, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Api_answers_are_never_cached()
     {
