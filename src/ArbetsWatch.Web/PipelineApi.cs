@@ -198,6 +198,13 @@ internal static partial class PipelineApi
                 preview.NotYetCandidates,
                 keptSamples = preview.KeptSamples.Select(SampleJson),
                 droppedSamples = preview.DroppedSamples.Select(SampleJson),
+                earlier = new
+                {
+                    ads = preview.Earlier.Ads,
+                    kept = preview.Earlier.Kept,
+                    perRule = preview.Earlier.PerRule.Select(r => new { rule = r.Rule, name = RuleEngine.RuleName(r.Rule), count = r.Count }),
+                    droppedSamples = preview.Earlier.DroppedSamples.Select(SampleJson),
+                },
             });
         });
         api.MapPost("/profile/rerun", async (HttpRequest request, CancellationToken ct) =>

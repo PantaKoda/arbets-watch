@@ -21,7 +21,15 @@ public sealed record PreviewResult(
     int AwaitingDetails,
     int NotYetCandidates,
     IReadOnlyList<PreviewSample> KeptSamples,
-    IReadOnlyList<PreviewSample> DroppedSamples);
+    IReadOnlyList<PreviewSample> DroppedSamples,
+    EarlierEstimate Earlier);
+
+/// <summary>
+/// The draft applied to the period's ads that never entered the inbox (those a re-run would take in), on what the cache
+/// knows: title, place, hours and employer name. Rules needing details are not checked here, so this is an estimate;
+/// a re-run fetches the details and decides them for real.
+/// </summary>
+public sealed record EarlierEstimate(int Ads, int Kept, IReadOnlyList<(string Rule, int Count)> PerRule, IReadOnlyList<PreviewSample> DroppedSamples);
 
 /// <summary>
 /// Runs the pipeline: takes new ads from the cache after each refresh, fetches their details, decides them with the
@@ -406,6 +414,15 @@ public sealed class PipelineService : IAsyncDisposable
         var wouldChange = reevaluable.Count(e => StateFor(e.Decision) != e.Candidate.State);
         var pending = (await Store.CountStatesAsync(ct).ConfigureAwait(false))[States.Pending];
         var missing = await CacheAdsNotInPipelineAsync(draft.ToFilter(), since, now, ct).ConfigureAwait(false);
+        var earlier = missing
+            .Select(row => (Row: row, Decision: RuleEngine.Evaluate(draft, ToNewCandidate(row).ToRuleInput(), _places, reposts: null)))
+            .ToList();
+        var estimate = new EarlierEstimate(
+            earlier.Count,
+            earlier.Count(e => e.Decision.Kept),
+            [.. RuleEngine.Rules.Select(r => (r.Id, earlier.Count(e => !e.Decision.Kept && e.Decision.Rule == r.Id))).Where(r => r.Item2 > 0)],
+            [.. earlier.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Row.Ad.PublishedUtc).Take(15)
+                .Select(e => new PreviewSample(e.Row.Ad.Id, e.Row.Ad.Headline, e.Row.Ad.Employer, DisplayText.Place(e.Row.Ad), e.Decision.Rule, e.Decision.Reason))]);
 
         return new PreviewResult(
             days,
@@ -419,7 +436,8 @@ public sealed class PipelineService : IAsyncDisposable
             pending,
             missing.Count,
             [.. evaluated.Where(e => e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(12).Select(Sample)],
-            [.. evaluated.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(25).Select(Sample)]);
+            [.. evaluated.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(25).Select(Sample)],
+            estimate);
     }
 
     /// <summary>

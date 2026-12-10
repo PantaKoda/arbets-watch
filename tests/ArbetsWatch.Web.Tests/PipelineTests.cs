@@ -232,6 +232,23 @@ public sealed class PipelineTests
     }
 
     [Fact]
+    public async Task The_preview_estimates_earlier_ads_that_never_entered_the_inbox_without_changing_anything()
+    {
+        await using var h = await StartedAsync();
+        var draft = GothenburgProfile with { Title = new KeywordRule { Exclude = ["system"] } };
+        Assert.True(WatchProfile.TryNormalize(draft, Places, out draft, out _));
+
+        var preview = await h.Service.PreviewAsync(draft, 7);
+
+        // 100 and 101 are the Göteborg baseline; 102 (Malmö) is outside the places and isn't counted at all.
+        Assert.Equal(2, preview.Earlier.Ads);
+        Assert.Equal(0, preview.Earlier.Kept);
+        Assert.Equal(("titleExclude", 2), Assert.Single(preview.Earlier.PerRule));
+        Assert.Null(await h.Store.GetAsync("100"));
+        Assert.Empty(h.Facts.Requested);
+    }
+
+    [Fact]
     public async Task Saving_rules_changes_nothing_until_a_re_run_and_a_re_run_leaves_handled_ads_alone()
     {
         await using var h = await WithArrivalsAsync(null, "800", "801");

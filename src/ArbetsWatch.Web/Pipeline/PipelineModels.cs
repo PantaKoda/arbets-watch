@@ -198,7 +198,23 @@ public sealed record NewCandidate(
     string? Worktime,
     DateTimeOffset? PublishedUtc,
     DateTimeOffset? LastPublicationUtc,
-    DateTimeOffset FirstSeenUtc);
+    DateTimeOffset FirstSeenUtc)
+{
+    /// <summary>What the rules can see before the details are fetched.</summary>
+    public RuleInput ToRuleInput() => new()
+    {
+        Id = Id,
+        Headline = Headline,
+        Employer = Employer,
+        CountryId = CountryId,
+        RegionId = RegionId,
+        MunicipalityId = MunicipalityId,
+        PlaceLabel = Place,
+        WorktimeId = WorktimeId,
+        WorktimeLabel = Worktime,
+        When = PublishedUtc ?? FirstSeenUtc,
+    };
+}
 
 public sealed record ProfileVersion(int Version, DateTimeOffset SavedUtc, string Json, string? Note);
 

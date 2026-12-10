@@ -416,7 +416,7 @@ public sealed partial class PipelineStore
                     return ActionResult.Unchanged;
                 }
 
-                if (c.State is not (States.New or States.Triaging or States.Shortlisted or States.Rejected or States.Approved))
+                if (c.State is not (States.New or States.Triaging or States.Shortlisted or States.Rejected or States.Approved or States.Ready))
                 {
                     return ActionResult.NotAllowed;
                 }
