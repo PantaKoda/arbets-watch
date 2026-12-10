@@ -7,6 +7,8 @@ using ArbetsWatch.Core.Places;
 using ArbetsWatch.Core.Storage;
 using ArbetsWatch.Core.Sync;
 using ArbetsWatch.Core.Translation;
+using ArbetsWatch.Web.Hosting;
+using ArbetsWatch.Web.Pipeline;
 using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.RateLimiting;
@@ -20,18 +22,29 @@ public sealed record WebAppDependencies(
     IAdDetailsSource Details,
     TitleTranslationService Translation,
     TimeProvider Time,
-    int Port);
+    int Port)
+{
+    /// <summary>Loopback unless private mode was chosen explicitly (docs/pipeline.md, "Running behind Tailscale").</summary>
+    public HostingOptions Hosting { get; init; } = HostingOptions.LoopbackDefault;
+
+    /// <summary>The pipeline, when <see cref="HostingOptions.PipelineEnabled"/>; required in private mode.</summary>
+    public PipelineService? Pipeline { get; init; }
+
+    public BoundedFileLoggerProvider? FileLog { get; init; }
+
+    public string AppVersion { get; init; } = "dev";
+}
 
 /// <summary>
-/// The web host. It only ever listens on the loopback interface, whatever the environment or command line say, and
-/// serves a read-only API over public ad data: there are no accounts, cookies or state-changing endpoints.
+/// The web host. By default it only ever listens on the loopback interface, whatever the environment or command line
+/// say, and serves a read-only API over public ad data. Private mode, chosen only through ARBETSWATCH_WEB_MODE, listens on
+/// one configured address for a fixed list of Host names and adds the pipeline with its worker API; nothing else changes
+/// what the server exposes. There are no accounts or cookies in either mode.
 /// </summary>
 public static class WebApp
 {
     internal const string ApiPolicy = "api";
     internal const string UpstreamPolicy = "upstream";
-
-    private static readonly string[] LoopbackHosts = ["localhost", "127.0.0.1"];
 
     /// <summary>
     /// Console only, and framework categories at Warning: request logging at Information would write full URLs, and
@@ -48,6 +61,17 @@ public static class WebApp
 
     public static WebApplication Build(WebAppDependencies deps, string[]? args = null, Action<ILoggingBuilder>? configureLogging = null)
     {
+        var hosting = deps.Hosting;
+        if (hosting.PipelineEnabled && deps.Pipeline is null)
+        {
+            throw new InvalidOperationException("The pipeline is switched on but was not provided.");
+        }
+
+        if (hosting.Mode == HostingMode.Private && hosting.Tokens.Count < HostingOptions.TokenVariables.Count)
+        {
+            throw new InvalidOperationException("Private mode needs every worker token.");
+        }
+
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = args ?? [],
@@ -60,7 +84,7 @@ public static class WebApp
 
         // Nothing outside this code configures the server: environment variables or a file next to the binary could
         // otherwise add a listener on the network (Kestrel__Endpoints__*) or bring back request logging. The only settings
-        // read are ARBETSWATCH_WEB_PORT, ARBETSWATCH_DATA_DIR and ARBETSWATCH_DEEPL_KEY, by name.
+        // read are the ARBETSWATCH_* variables in HostingOptions, ARBETSWATCH_DATA_DIR and ARBETSWATCH_DEEPL_KEY, by name.
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection();
         builder.WebHost.PreferHostingUrls(false);
@@ -74,13 +98,15 @@ public static class WebApp
             kestrel.Limits.MaxRequestBodySize = 0;
             kestrel.Limits.MaxRequestHeadersTotalSize = 16 * 1024;
             kestrel.Limits.MaxRequestLineSize = 8 * 1024;
-            kestrel.Listen(IPAddress.Loopback, deps.Port);
+            kestrel.Listen(hosting.Mode == HostingMode.Private ? hosting.ListenAddress : IPAddress.Loopback, deps.Port);
         });
+
+        builder.Services.AddSingleton(hosting);
 
         builder.Services.Configure<HostFilteringOptions>(o =>
         {
-            // Rejects DNS rebinding: a hostile name resolving to 127.0.0.1 still arrives with that name as its Host.
-            o.AllowedHosts = LoopbackHosts;
+            // Rejects DNS rebinding: a hostile name resolving to this server still arrives with that name as its Host.
+            o.AllowedHosts = [.. hosting.AllowedHosts];
             o.AllowEmptyHosts = false;
             o.IncludeFailureMessage = false;
         });
@@ -109,6 +135,9 @@ public static class WebApp
 
             // Each request here costs a request to Arbetsförmedlingen on the visitor's behalf.
             o.AddPolicy(UpstreamPolicy, context => PerClient(context, UpstreamPolicy, 60));
+
+            // Scripts on the owner's PC; generous, but a runaway loop is still stopped.
+            o.AddPolicy(WorkerApi.Policy, context => PerClient(context, WorkerApi.Policy, 240));
         });
 
         var app = builder.Build();
@@ -116,14 +145,15 @@ public static class WebApp
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             // The last check, should the framework ever add a way around the above: stop rather than be exposed.
-            if (!Addresses(app).All(IsLoopback))
+            if (!Addresses(app).All(hosting.AcceptsBoundAddress))
             {
-                app.Logger.LogCritical("Refusing to run: the server is bound to a non-loopback address");
+                app.Logger.LogCritical("Refusing to run: the server is bound to an address that wasn't configured");
                 app.Lifetime.StopApplication();
                 return;
             }
 
             deps.Coordinator.Start();
+            deps.Pipeline?.Start();
         });
 
         app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -142,7 +172,15 @@ public static class WebApp
         app.UseRouting();
         app.UseRateLimiter();
 
+        // For the container's health check: says the process answers, and nothing else.
+        app.MapGet("/healthz", () => Results.Text("ok", "text/plain"));
+
         AdsApi.Map(app, deps);
+        if (hosting.PipelineEnabled && deps.Pipeline is { } pipeline)
+        {
+            PipelineApi.Map(app, deps, pipeline);
+            WorkerApi.Map(app, deps, pipeline, new WorkerAuth(hosting.Tokens));
+        }
 
         return app;
     }

@@ -42,7 +42,7 @@ internal static partial class AdsApi
     /// A random name for this database. A new database stamps every ad as first seen when it fills, so browsers need to
     /// tell it from the one they were watching, or they would take all of its ads for new ones.
     /// </summary>
-    private static async Task<string> GetOrCreateCacheIdAsync(AdStore store)
+    internal static async Task<string> GetOrCreateCacheIdAsync(AdStore store)
     {
         const string key = "web.cacheId";
         if (await store.GetPreferenceAsync(key).ConfigureAwait(false) is { Length: > 0 } existing)
@@ -75,7 +75,9 @@ internal static partial class AdsApi
             total,
             deps.Translation.Health.ToString(),
             cacheId,
-            now));
+            now,
+            deps.Hosting.PipelineEnabled,
+            deps.Pipeline?.LowDisk ?? false));
     }
 
     private static async Task<IResult> GetAdsAsync(HttpRequest request, WebAppDependencies deps, CancellationToken ct)

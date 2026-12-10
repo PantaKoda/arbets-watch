@@ -1,0 +1,490 @@
+using System.Globalization;
+using ArbetsWatch.Core.Filtering;
+using ArbetsWatch.Core.Places;
+using ArbetsWatch.Core.Presentation;
+using ArbetsWatch.Core.Storage;
+using ArbetsWatch.Core.Sync;
+
+namespace ArbetsWatch.Web.Pipeline;
+
+public sealed record PreviewSample(string Id, string Headline, string? Employer, string? Place, string Rule, string Reason);
+
+public sealed record PreviewResult(
+    int Days,
+    int Evaluated,
+    int Kept,
+    int Dropped,
+    int Duplicates,
+    IReadOnlyList<(string Rule, int Count)> PerRule,
+    int WouldChange,
+    int AlreadyHandled,
+    int AwaitingDetails,
+    int NotYetCandidates,
+    IReadOnlyList<PreviewSample> KeptSamples,
+    IReadOnlyList<PreviewSample> DroppedSamples);
+
+/// <summary>
+/// Runs the pipeline: takes new ads from the cache after each refresh, fetches their details, decides them with the
+/// saved profile, returns expired leases, flags ads that are no longer published, prunes by the retention policy and
+/// pauses intake when the disk runs low. One pass at a time; <see cref="RunOnceAsync"/> is the whole pass.
+/// </summary>
+public sealed class PipelineService : IAsyncDisposable
+{
+    /// <summary>Each look at the cache reaches back this far: a sighting is stamped when its commit starts.</summary>
+    public static readonly TimeSpan FeedOverlap = TimeSpan.FromMinutes(1);
+
+    public const int FeedBatch = 2000;
+    public const int DetailsPerPass = 25;
+
+    private static readonly TimeSpan PassInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan PublicationCheckEvery = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan PruneEvery = TimeSpan.FromHours(24);
+
+    private readonly AdStore _cache;
+    private readonly PlaceCatalog _places;
+    private readonly IAdFactsSource _facts;
+    private readonly TimeProvider _time;
+    private readonly IDiskSpace _disk;
+    private readonly long _minFreeBytes;
+    private readonly ILogger _logger;
+    private readonly RefreshCoordinator? _coordinator;
+    private readonly SemaphoreSlim _pass = new(1, 1);
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly TimeSpan _detailsSpacing;
+    private DateTimeOffset _lastPublicationCheck = DateTimeOffset.MinValue;
+    private Task? _loop;
+    private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public PipelineService(
+        PipelineStore store,
+        AdStore cache,
+        PlaceCatalog places,
+        IAdFactsSource facts,
+        TimeProvider time,
+        StorageLayout layout,
+        IDiskSpace disk,
+        long minFreeBytes,
+        ILogger logger,
+        RefreshCoordinator? coordinator = null,
+        TimeSpan? detailsSpacing = null)
+    {
+        Store = store;
+        _cache = cache;
+        _places = places;
+        _facts = facts;
+        _time = time;
+        Layout = layout;
+        _disk = disk;
+        _minFreeBytes = minFreeBytes;
+        _logger = logger;
+        _coordinator = coordinator;
+        _detailsSpacing = detailsSpacing ?? TimeSpan.FromMilliseconds(250);
+        if (coordinator is not null)
+        {
+            coordinator.DataChanged += (_, _) => Wake();
+        }
+    }
+
+    public PipelineStore Store { get; }
+
+    public StorageLayout Layout { get; }
+
+    public PlaceCatalog Places => _places;
+
+    public AdStore Cache => _cache;
+
+    /// <summary>True while free space is below the limit: intake and cache downloads are paused.</summary>
+    public bool LowDisk { get; private set; }
+
+    public long? FreeBytes { get; private set; }
+
+    public long MinFreeBytes => _minFreeBytes;
+
+    public void Start() => _loop ??= Task.Run(LoopAsync);
+
+    /// <summary>Asks for a pass soon (after a refresh committed, or a profile was saved).</summary>
+    public void Wake() => _wake.TrySetResult();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync().ConfigureAwait(false);
+        if (_loop is not null)
+        {
+            try
+            {
+                await _loop.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        _stopping.Dispose();
+        _pass.Dispose();
+    }
+
+    private async Task LoopAsync()
+    {
+        while (!_stopping.IsCancellationRequested)
+        {
+            try
+            {
+                await RunOnceAsync(_stopping.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                // A pass failing (a locked file, a full disk) must not end the loop; the next pass tries again.
+                _logger.LogError(ex, "Pipeline pass failed");
+            }
+
+            var wake = _wake;
+            using var delay = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+            await Task.WhenAny(wake.Task, Task.Delay(PassInterval, _time, delay.Token)).ConfigureAwait(false);
+            await delay.CancelAsync().ConfigureAwait(false);
+            if (wake.Task.IsCompleted)
+            {
+                _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
+
+    /// <summary>One pass: disk check, leases, intake, details, publication, retention.</summary>
+    public async Task RunOnceAsync(CancellationToken ct = default)
+    {
+        await _pass.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            CheckDisk();
+            var now = _time.GetUtcNow();
+            await Store.ExpireLeasesAsync(now, ct).ConfigureAwait(false);
+            if (!LowDisk)
+            {
+                await FeedAsync(ct).ConfigureAwait(false);
+                await FetchDetailsAsync(ct).ConfigureAwait(false);
+            }
+
+            if (now - _lastPublicationCheck >= PublicationCheckEvery)
+            {
+                await CheckPublicationAsync(now, ct).ConfigureAwait(false);
+                _lastPublicationCheck = now;
+            }
+
+            var lastPrune = await Store.GetMetaAsync(MetaKeys.LastPruneUtc, ct).ConfigureAwait(false);
+            if (!long.TryParse(lastPrune, NumberStyles.None, CultureInfo.InvariantCulture, out var ms) || now - PipelineStore.FromMs(ms) >= PruneEvery)
+            {
+                var done = await Store.PruneAsync(await Store.GetRetentionAsync(ct).ConfigureAwait(false), now, includeUnexported: false, ct).ConfigureAwait(false);
+                if (done.Total > 0 || done.HeldBackUnexported > 0)
+                {
+                    _logger.LogInformation("Retention removed {Rows} rows and {Texts} ad texts; {Held} rows wait for an export first",
+                        done.Total - done.TextsDropped, done.TextsDropped, done.HeldBackUnexported);
+                }
+            }
+        }
+        finally
+        {
+            _pass.Release();
+        }
+    }
+
+    // ---- Disk -------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Pauses intake below the limit, and the cache's downloads with it (a snapshot passes through staging and needs
+    /// room), so nothing fails half-written. Resumes once there is 20 % more than the limit again.
+    /// </summary>
+    public void CheckDisk()
+    {
+        FreeBytes = _disk.FreeBytes(Layout.DataDirectory);
+        var wasLow = LowDisk;
+        LowDisk = FreeBytes is { } free && (wasLow ? free < _minFreeBytes * 6 / 5 : free < _minFreeBytes);
+        if (LowDisk != wasLow)
+        {
+            _coordinator?.SetPaused(LowDisk);
+            if (LowDisk)
+            {
+                _logger.LogWarning("Low disk: {Free} MB free, below {Limit} MB. Intake and downloads are paused", FreeBytes / 1048576, _minFreeBytes / 1048576);
+            }
+            else
+            {
+                _logger.LogInformation("Disk space is back ({Free} MB free); intake resumes", FreeBytes / 1048576);
+            }
+        }
+    }
+
+    // ---- Profile ----------------------------------------------------------------------------------------
+
+    public async Task<(ProfileVersion Version, WatchProfile Profile)?> CurrentProfileAsync(CancellationToken ct = default)
+    {
+        if (await Store.GetProfileAsync(ct).ConfigureAwait(false) is not { } version)
+        {
+            return null;
+        }
+
+        // Stored profiles were checked when saved; a place removed from the bundled catalogue since then is a real error.
+        return WatchProfile.TryParse(version.Json, _places, out var profile, out var error)
+            ? (version, profile)
+            : throw new InvalidOperationException($"The saved profile version {version.Version} no longer reads: {error}");
+    }
+
+    public Func<Candidate, RepostLookup, RuleDecision> Decider(WatchProfile profile) =>
+        (candidate, reposts) => RuleEngine.Evaluate(profile, candidate.ToRuleInput(), _places, reposts);
+
+    // ---- Intake -----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Takes the ads the cache first saw since the cursor that match the profile's places and working hours. Before the
+    /// first profile is saved there is no cursor and nothing is fed; a different cache (reset, restore) restarts the watch
+    /// from now, so its freshly stamped ads are baseline. Inserting is idempotent, so the overlap never duplicates.
+    /// </summary>
+    public async Task<int> FeedAsync(CancellationToken ct = default)
+    {
+        if (await CurrentProfileAsync(ct).ConfigureAwait(false) is not { } current ||
+            !(await _cache.ReadSyncStateAsync(ct).ConfigureAwait(false)).BaselineEstablished)
+        {
+            return 0;
+        }
+
+        var now = _time.GetUtcNow();
+        var cacheId = await AdsApi.GetOrCreateCacheIdAsync(_cache).ConfigureAwait(false);
+        var knownCache = await Store.GetMetaAsync(MetaKeys.CacheId, ct).ConfigureAwait(false);
+        if (knownCache != cacheId)
+        {
+            await Store.SetMetaAsync(MetaKeys.CacheId, cacheId, ct).ConfigureAwait(false);
+            if (knownCache is not null)
+            {
+                await Store.SetMetaAsync(MetaKeys.FeederCursor, PipelineStore.Invariant(PipelineStore.Ms(now)), ct).ConfigureAwait(false);
+                await Store.SetMetaAsync(MetaKeys.FeederFloor, PipelineStore.Invariant(PipelineStore.Ms(now)), ct).ConfigureAwait(false);
+                _logger.LogInformation("The ad cache was replaced; watching for new ads starts again from now");
+                return 0;
+            }
+        }
+
+        if (!long.TryParse(await Store.GetMetaAsync(MetaKeys.FeederCursor, ct).ConfigureAwait(false), NumberStyles.None, CultureInfo.InvariantCulture, out var cursorMs))
+        {
+            return 0;
+        }
+
+        var cursor = PipelineStore.FromMs(cursorMs);
+        var since = Max(cursor - FeedOverlap, await FloorAsync(cursor, ct).ConfigureAwait(false));
+        var sightings = await _cache.QueryFirstSeenSinceAsync(current.Profile.ToFilter(), now, since, FeedBatch + 1, cancellationToken: ct)
+            .ConfigureAwait(false);
+        var next = sightings.Count > FeedBatch ? sightings[FeedBatch - 1].FirstSeenUtc : now;
+
+        var known = await Store.KnownIdsAsync([.. sightings.Take(FeedBatch).Select(s => s.Id)], ct).ConfigureAwait(false);
+        var fresh = sightings.Take(FeedBatch).Where(s => !known.Contains(s.Id)).Select(s => s.Id).ToList();
+        var inserted = 0;
+        foreach (var chunk in fresh.Chunk(500))
+        {
+            var rows = await _cache.QuerySummariesAsync(chunk, now, ct).ConfigureAwait(false);
+            inserted += await Store.InsertCandidatesAsync([.. rows.Select(ToNewCandidate)], "feed", now, ct).ConfigureAwait(false);
+        }
+
+        if (next > cursor)
+        {
+            await Store.SetMetaAsync(MetaKeys.FeederCursor, PipelineStore.Invariant(PipelineStore.Ms(next)), ct).ConfigureAwait(false);
+        }
+
+        if (inserted > 0)
+        {
+            _logger.LogInformation("{Count} new ads entered the pipeline", inserted);
+        }
+
+        return inserted;
+    }
+
+    /// <summary>
+    /// The first sighting the feeder may take. When the rules were saved before the cache's first snapshot finished, that
+    /// snapshot's ads carry a first sighting after the cursor although they are the baseline, not new: everything the
+    /// cache held when the feeder first saw the baseline is excluded. Decided once and kept.
+    /// </summary>
+    private async Task<DateTimeOffset> FloorAsync(DateTimeOffset cursor, CancellationToken ct)
+    {
+        if (long.TryParse(await Store.GetMetaAsync(MetaKeys.FeederFloor, ct).ConfigureAwait(false), NumberStyles.None, CultureInfo.InvariantCulture, out var ms))
+        {
+            return PipelineStore.FromMs(ms + 1);
+        }
+
+        var sync = await _cache.ReadSyncStateAsync(ct).ConfigureAwait(false);
+        var floor = sync.LastSnapshotUtc is { } snapshotStart && snapshotStart >= cursor - FeedOverlap && sync.LastSuccessUtc is { } activated
+            ? activated
+            : DateTimeOffset.UnixEpoch;
+        await Store.SetMetaAsync(MetaKeys.FeederFloor, PipelineStore.Invariant(PipelineStore.Ms(floor)), ct).ConfigureAwait(false);
+        return floor == DateTimeOffset.UnixEpoch ? floor : floor.AddMilliseconds(1);
+    }
+
+    private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
+
+    /// <summary>Fetches details for due candidates, one at a time, and decides each one as its details arrive.</summary>
+    public async Task<int> FetchDetailsAsync(CancellationToken ct = default)
+    {
+        if (await CurrentProfileAsync(ct).ConfigureAwait(false) is not { } current)
+        {
+            return 0;
+        }
+
+        var decide = Decider(current.Profile);
+        var due = await Store.DueForDetailsAsync(_time.GetUtcNow(), DetailsPerPass, ct).ConfigureAwait(false);
+        var done = 0;
+        foreach (var id in due)
+        {
+            var result = await _facts.GetAsync(id, ct).ConfigureAwait(false);
+            var now = _time.GetUtcNow();
+            if (result.Status == AdFactsStatus.Found && result.Facts is { } facts)
+            {
+                await Store.CompleteDetailsAsync(id, facts, decide, current.Version.Version, now, ct).ConfigureAwait(false);
+                done++;
+            }
+            else if (await Store.DetailsAttemptFailedAsync(id, now, ct).ConfigureAwait(false))
+            {
+                // JobSearch never had it: decide on what the cache knows, and say so in the reason.
+                await Store.CompleteDetailsAsync(id, null, decide, current.Version.Version, now, ct).ConfigureAwait(false);
+                done++;
+            }
+
+            if (_detailsSpacing > TimeSpan.Zero)
+            {
+                await Task.Delay(_detailsSpacing, _time, ct).ConfigureAwait(false);
+            }
+        }
+
+        return done;
+    }
+
+    /// <summary>Flags open candidates the cache no longer holds as published (removed or past their last day).</summary>
+    public async Task CheckPublicationAsync(DateTimeOffset now, CancellationToken ct = default)
+    {
+        if (!(await _cache.ReadSyncStateAsync(ct).ConfigureAwait(false)).BaselineEstablished)
+        {
+            return;
+        }
+
+        var open = await Store.ListOpenIdsAsync(ct).ConfigureAwait(false);
+        var published = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var chunk in open.Chunk(200))
+        {
+            published.UnionWith(await _cache.FilterPublishedAsync(chunk, now, ct).ConfigureAwait(false));
+        }
+
+        await Store.MarkPublicationAsync(open, published, now, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>"Prepare papers" on an ad from the full list. False when the cache has no current ad with that ID.</summary>
+    public async Task<ActionResult?> PrepareFromListAsync(string id, CancellationToken ct = default)
+    {
+        var now = _time.GetUtcNow();
+        if ((await _cache.QuerySummariesAsync([id], now, ct).ConfigureAwait(false)).FirstOrDefault() is not { } row)
+        {
+            return null;
+        }
+
+        var result = await Store.PrepareFromListAsync(ToNewCandidate(row), now, ct).ConfigureAwait(false);
+        Wake();
+        return result;
+    }
+
+    // ---- Preview and re-run -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// What <paramref name="draft"/> would decide for the ads of the last <paramref name="days"/> days, without changing
+    /// anything. The same function and inputs as the re-run, so the re-run after saving gives exactly these decisions.
+    /// </summary>
+    public async Task<PreviewResult> PreviewAsync(WatchProfile draft, int days, CancellationToken ct = default)
+    {
+        var now = _time.GetUtcNow();
+        var since = now.AddDays(-days);
+        var evaluated = await Store.EvaluateAsync(since, Decider(draft), ct).ConfigureAwait(false);
+
+        var perRule = RuleEngine.Rules
+            .Select(r => (r.Id, evaluated.Count(e => !e.Decision.Kept && e.Decision.Rule == r.Id)))
+            .Where(r => r.Item2 > 0)
+            .ToList();
+        var reevaluable = evaluated.Where(e => e.Candidate.State is States.New or States.Filtered or States.Duplicate && e.Candidate.CorrectedUtc is null).ToList();
+        var wouldChange = reevaluable.Count(e => StateFor(e.Decision) != e.Candidate.State);
+        var pending = (await Store.CountStatesAsync(ct).ConfigureAwait(false))[States.Pending];
+        var missing = await CacheAdsNotInPipelineAsync(draft.ToFilter(), since, now, ct).ConfigureAwait(false);
+
+        return new PreviewResult(
+            days,
+            evaluated.Count,
+            evaluated.Count(e => e.Decision.Kept),
+            evaluated.Count(e => e.Decision.Verdict == Verdict.Dropped),
+            evaluated.Count(e => e.Decision.Verdict == Verdict.Duplicate),
+            perRule,
+            wouldChange,
+            evaluated.Count - reevaluable.Count,
+            pending,
+            missing.Count,
+            [.. evaluated.Where(e => e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(12).Select(Sample)],
+            [.. evaluated.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(25).Select(Sample)]);
+    }
+
+    /// <summary>
+    /// The explicit backfill: decides again the untouched candidates of the last <paramref name="days"/> days with the
+    /// saved profile, and adds the cache's ads from that window that match its places but were never candidates (their
+    /// details are fetched, then they are decided like new ads).
+    /// </summary>
+    public async Task<(int Changed, int Added)> RerunAsync(int days, CancellationToken ct = default)
+    {
+        if (await CurrentProfileAsync(ct).ConfigureAwait(false) is not { } current)
+        {
+            return (0, 0);
+        }
+
+        var now = _time.GetUtcNow();
+        var since = now.AddDays(-days);
+        var changed = await Store.ReevaluateAsync(since, Decider(current.Profile), current.Version.Version, now, ct).ConfigureAwait(false);
+        var missing = await CacheAdsNotInPipelineAsync(current.Profile.ToFilter(), since, now, ct).ConfigureAwait(false);
+        var added = await Store.InsertCandidatesAsync([.. missing.Select(ToNewCandidate)], "backfill", now, ct).ConfigureAwait(false);
+        Wake();
+        return (changed, added);
+    }
+
+    private async Task<List<AdRow>> CacheAdsNotInPipelineAsync(AdFilter filter, DateTimeOffset since, DateTimeOffset now, CancellationToken ct)
+    {
+        var rows = new List<AdRow>();
+        AdCursor? cursor = null;
+        while (rows.Count < 10_000)
+        {
+            var page = await _cache.QueryPageAsync(filter, now, 500, cursor, cancellationToken: ct).ConfigureAwait(false);
+            rows.AddRange(page.Where(r => r.Ad.PublishedUtc >= since));
+            if (page.Count < 500 || page[^1].Ad.PublishedUtc is not { } last || last < since)
+            {
+                break;
+            }
+
+            cursor = new AdCursor(page[^1].Ad.PublishedUtc, page[^1].Ad.Id);
+        }
+
+        var known = await Store.KnownIdsAsync([.. rows.Select(r => r.Ad.Id)], ct).ConfigureAwait(false);
+        return [.. rows.Where(r => !known.Contains(r.Ad.Id))];
+    }
+
+    private static string StateFor(RuleDecision decision) => decision.Verdict switch
+    {
+        Verdict.Kept => States.New,
+        Verdict.Duplicate => States.Duplicate,
+        _ => States.Filtered,
+    };
+
+    private static PreviewSample Sample((Candidate Candidate, RuleDecision Decision) e) =>
+        new(e.Candidate.Id, e.Candidate.Headline, e.Candidate.Employer, e.Candidate.Place, e.Decision.Rule, e.Decision.Reason);
+
+    internal static NewCandidate ToNewCandidate(AdRow row) => new(
+        row.Ad.Id,
+        row.Ad.Headline,
+        row.Ad.Employer,
+        AdLinkPolicy.Resolve(row.Ad.Id, row.Ad.Url)?.GetLeftPart(UriPartial.Path),
+        row.Ad.CountryId,
+        row.Ad.RegionId,
+        row.Ad.MunicipalityId,
+        DisplayText.Place(row.Ad),
+        row.Ad.WorktimeId,
+        DisplayText.Worktime(row.Ad),
+        row.Ad.PublishedUtc,
+        row.Ad.LastPublicationUtc,
+        row.FirstSeenUtc);
+}

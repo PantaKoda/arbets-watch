@@ -56,7 +56,9 @@ internal sealed record StatusResponse(
     int TotalAds,
     string Translation,
     string CacheId,
-    DateTimeOffset NowUtc);
+    DateTimeOffset NowUtc,
+    bool Pipeline,
+    bool LowDisk);
 
 internal sealed record PlaceMunicipality(string Id, string Label);
 

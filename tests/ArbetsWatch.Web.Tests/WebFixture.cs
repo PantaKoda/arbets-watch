@@ -8,6 +8,8 @@ using ArbetsWatch.Core.Places;
 using ArbetsWatch.Core.Storage;
 using ArbetsWatch.Core.Sync;
 using ArbetsWatch.Core.Translation;
+using ArbetsWatch.Web.Hosting;
+using ArbetsWatch.Web.Pipeline;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,9 +35,10 @@ internal sealed class WebFixture : IAsyncDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "arbetswatch-web-tests", Guid.NewGuid().ToString("N"));
     private readonly RefreshCoordinator _coordinator;
 
-    private WebFixture(IReadOnlyList<SourceRecord> snapshot, string? key, string[]? args, IAdDetailsSource? details)
+    private WebFixture(IReadOnlyList<SourceRecord> snapshot, string? key, string[]? args, IAdDetailsSource? details, HostingOptions? hosting)
     {
         Directory.CreateDirectory(_directory);
+        Hosting = hosting ?? HostingOptions.LoopbackDefault;
         Store = AdStore.Open(Path.Combine(_directory, "test.db"));
         var time = TimeProvider.System;
         var options = new SyncOptions();
@@ -47,8 +50,22 @@ internal sealed class WebFixture : IAsyncDisposable
         var translation = new TitleTranslationService(Translator, new UnavailableSecretStore(), time, new LoggerAdapter<TitleTranslationService>(translationLogger),
             environmentKey: () => key);
 
+        var places = PlaceCatalog.LoadBundled();
+        if (Hosting.PipelineEnabled)
+        {
+            Layout = new StorageLayout(_directory);
+            PipelineStore = PipelineStore.Open(Path.Combine(_directory, "pipeline.db"));
+            Pipeline = new PipelineService(PipelineStore, Store, places, Facts, time, Layout, Disk, Hosting.MinFreeBytes,
+                NullLogger.Instance, detailsSpacing: TimeSpan.Zero);
+        }
+
         App = WebApp.Build(
-            new WebAppDependencies(Store, _coordinator, PlaceCatalog.LoadBundled(), Details, translation, time, Port: 0),
+            new WebAppDependencies(Store, _coordinator, places, Details, translation, time, Port: 0)
+            {
+                Hosting = Hosting,
+                Pipeline = Pipeline,
+                AppVersion = "test",
+            },
             args,
             logging =>
             {
@@ -59,6 +76,18 @@ internal sealed class WebFixture : IAsyncDisposable
     }
 
     public AdStore Store { get; }
+
+    public HostingOptions Hosting { get; }
+
+    public StorageLayout? Layout { get; }
+
+    public PipelineStore? PipelineStore { get; }
+
+    public PipelineService? Pipeline { get; }
+
+    public StubFacts Facts { get; } = new();
+
+    public FakeDisk Disk { get; } = new();
 
     public WebApplication App { get; }
 
@@ -76,9 +105,10 @@ internal sealed class WebFixture : IAsyncDisposable
         IReadOnlyList<SourceRecord>? snapshot = null,
         string? key = null,
         string[]? args = null,
-        IAdDetailsSource? details = null)
+        IAdDetailsSource? details = null,
+        HostingOptions? hosting = null)
     {
-        var fixture = new WebFixture(snapshot ?? [Ad("100"), Ad("101"), Ad("102")], key, args, details);
+        var fixture = new WebFixture(snapshot ?? [Ad("100"), Ad("101"), Ad("102")], key, args, details, hosting);
         await fixture.App.StartAsync();
         fixture.BaseAddress = new Uri(WebApp.Addresses(fixture.App).Single());
         fixture.Http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = fixture.BaseAddress };
@@ -129,6 +159,12 @@ internal sealed class WebFixture : IAsyncDisposable
         Http?.Dispose();
         await App.StopAsync();
         await App.DisposeAsync();
+        if (Pipeline is not null)
+        {
+            await Pipeline.DisposeAsync();
+        }
+
+        PipelineStore?.Dispose();
         await _coordinator.DisposeAsync();
         Store.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
