@@ -16,7 +16,7 @@ JobStream / JobSearch                      (public ad data)
 ArbetsWatch.Web on a VPS (Docker)          ad cache (arbetswatch.db on /data, re-downloadable)
    ├─ feeder → rules → pipeline ─────────► Postgres schema "arbetswatch" (self-hosted Supabase): rules, decisions,
    │                                        ratings, preferences, history: back it up through the export
-   ├─ phone / PC browser over Tailscale    /app/: review, papers, applied, lists, preferences, settings, rules, storage
+   ├─ phone / PC browser over Tailscale    /app/: review, papers, applied, lists, filters, rating, settings
    └─ /api/worker/* over Tailscale ◄──── owner's PC: triage script, documents script, backup script
 ```
 
@@ -116,19 +116,19 @@ pending ─details─► new ─claim─► triaging ─rating─► shortlisted
 - Ads no longer published are flagged (checked every 15 minutes), not moved.
 - Undo returns the owner's last move (skip, applied, prepare, redo, should-have-been-kept).
 
-The interface's tabs: **Review** = new, triaging, shortlisted, pending, minus what the hiding setting leaves out
+The interface's lists: **Review** = new, triaging, shortlisted, pending, minus what the hiding setting leaves out
 (strong, then possible, then unrated, then not-a-match; best score, then nearest deadline first); **Papers** =
-approved, generating, ready; **Applied**; **Lists** → Hidden (what hiding leaves out), Skipped (rejected by the rating
-or skipped by the owner), Filtered out (filtered and duplicate, each with the rule and its sentence); **More** →
-Preferences, Settings, Rules, Storage.
+approved, generating, ready; **Applied**; **Lists** → Skipped (rejected by the rating or skipped by the owner),
+Filtered out (filtered and duplicate, each with the rule and its sentence), Hidden by rating (what hiding leaves out),
+the weekly check and "no reply" suggestions. The menu is described under "The interface".
 
 Without any worker the pipeline is fully usable: ads stay unrated in Review and "Prepare papers" moves them on. Any
 ad in the full list (`/`) can be sent with "Prepare papers" in its details, whatever the rules said.
 
 ## The interface
 
-`ui/` is TypeScript with Solid 2 and UI SDK (its behaviour parts only: tabs and the dialog; the look is our own
-stylesheet), built by Vite into `src/ArbetsWatch.Web/wwwroot/app` (not in git) and served by the server under `/app/`
+`ui/` is TypeScript with Solid 2, `@solidjs/router` 2 and UI SDK (its behaviour parts only: navigation menu, drawer,
+menu, popover, accordion, collapsible, pagination and alert dialog; the look is our own stylesheet), built by Vite into `src/ArbetsWatch.Web/wwwroot/app` (not in git) and served by the server under `/app/`
 on the same origin as the API. The `Dockerfile` and CI build it; locally run `npm ci` and `npm run build` in `ui/`.
 npm dependencies are few and pinned in the committed `package-lock.json`.
 
@@ -139,6 +139,36 @@ exactly one policy, `solid`, which refuses scripts, frames, objects, links, form
 `javascript:` URLs. Every other path keeps `trusted-types 'none'`. Ad text and anything a worker posted is rendered as
 text only, never as markup; the static checks in `tests/web/frontend-rules.test.mjs` refuse markup-writing calls and
 `<form>` in `ui/src`.
+
+**Addresses.** Every screen has its own address under `/app/`, so Back, Forward, reload and pasted links work. The
+server answers any `GET`/`HEAD` of `/app/<path>` whose last segment has no dot with the interface's `index.html`
+(`WebApp.AppPage`, under the same headers and host check as everything else; other methods get 405, and a missing
+file such as `/app/assets/x.js` stays a 404). `/app/` itself goes to `/app/review`; an unknown address shows a "no
+page here" page. A list keeps its page in the address (`/app/review?page=3`, 25 ads a page, counts from the status),
+and an ad opens at the list's address plus its ID (`/app/review/<id>`; `/app/ad/<id>` on its own): beside the list
+from 1024 px wide, in its place on a phone.
+
+**Menu.** A bar at the top with the logo, the menu, a status indicator (ads refreshed, PC seen; details in a popover)
+and a light/dark menu. From 960 px the menu is a row with dropdowns; below that, a menu button opens a drawer with the
+same groups as expandable sections. The current page is marked. `ui/src/nav.ts` holds the structure:
+
+- **Review** `/app/review` · **Papers** `/app/papers` · **Applied** `/app/applied`
+- **Lists**: Skipped, Filtered out, Hidden by rating, Weekly check, No reply yet
+- **Filters**: Overview, Places, Working hours, Title words, Description words, Employers, Requirements, Occupations
+  and employment, Reposts, Preview and save, Re-run on earlier ads, Import or export
+- **Rating**: Preferences, Earlier versions, Hiding
+- **Settings**: Appearance, Applications, Storage, Downloads, The PC
+
+**Filters.** The overview lists each rule group with a one-line summary ("Places: Göteborg, Mölndal, all of Hallands
+län", "Off"). Each group has its own page; all of them edit one draft, kept for the browser tab in `sessionStorage`
+and dropped if the saved rules change underneath it. An "unsaved changes" bar leads to Preview and save, which tests
+the draft on recent ads; only the exact draft previewed can be saved. Re-run asks in a dialog first.
+
+**Themes.** System (the default), Light or Dark, with six palettes of each (light: Daylight, Meadow, Sand, Lavender,
+Harbour, Rose; dark: Night, Forest, Ember, Plum, Deep sea, Graphite), chosen under Settings → Appearance and kept per
+device in `localStorage`. Each palette is a full set of design tokens in `ui/src/themes.css`; `ui/public/theme-boot.js`
+(a file, since the CSP allows no inline script) applies the saved choice before the first paint. `npm run contrast`
+(also a unit test) checks every theme against WCAG AA: 4.5:1 for text, 3:1 for outlines, current markers and focus.
 
 The main page `/` is unchanged apart from its Inbox link, which now opens `/app/`. The earlier `inbox.html` is gone.
 

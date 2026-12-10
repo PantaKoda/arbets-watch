@@ -357,6 +357,22 @@ docker build → ok (UI built in the Node stage; /app present, inbox.html absent
 - In the built-in browser (Chromium) at 375 × 812 against a trial schema with 30 ads rated over the worker API: prepare and undo from a row; skip with reasons and a note; redo with a note (back to waiting for papers); failed papers with Try again; "I applied", the applied date edited back 7 weeks, the "no reply" banner and its one-tap confirm; preferences saved as version 1; hiding below a score with the what-if (an undone prepare no longer counted, fixed and tested), Review shrinking and Lists → Hidden; the weekly check with both labels; rules: place picker, preview, save; storage: schema size, the Postgres-volume note, the three downloads (ZIP, JSON Lines, CSV with the edited date), clear plan. Markup in titles showed as text; no console errors on the final loads. The main page still renders and its Inbox link opens `/app/`.
 - Not verified: a running self-hosted Supabase (only plain Postgres containers), a real tailnet and phone over HTTPS, Firefox and Safari, the CI workflow on GitHub (the `ui` job and the Postgres matrix haven't run there), and a real browser file download (the downloads were fetched by script).
 
+### Third round: the interface as a website (same branch, not deployed)
+
+Requested on 2026-12-10: the owner found the tabbed interface plain and the rules scattered. `/app/` is now a website with a top bar (logo, menu with dropdowns, a drawer on phones), its own address for every screen, the filters split into pages with an overview and a preview-before-save step, and System/Light/Dark with six palettes each. No server behaviour, API or data model changed apart from the `/app/<path>` page fallback. Details in `docs/pipeline.md` under "The interface".
+
+```text
+dotnet build ArbetsWatch.slnx -c Debug → 0 warnings, 0 errors
+dotnet test (ARBETSWATCH_TEST_PG_REQUIRED=1, Postgres 17) → Core 313 passed; Web 245 passed
+ui: npm run check → clean; npm test → 44 passed; npm run contrast → 12 themes, 0 failing; npm run build → ok
+node --test tests/web/*.test.mjs → 33 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+git diff origin/main -- src/ArbetsWatch.Desktop → empty
+```
+
+- In the built-in browser (Chromium) against a copy of the trial ad cache on a fresh schema: first run with no rules (empty Review and the "no filters" banner) → Places (search, Göteborg + Mölndal + all of Halland) → Preview → Save → Re-run → 3,354 ads in Review → an ad opened from a pasted address → Prepare papers and Undo → Skip with a reason → I applied, with the event in its history. At 375 × 812 in Daylight, Ember and Sand; at 1280 × 800 in Daylight, Harbour, Night and Forest (dropdown menu, list beside the ad, theme menu, the saved theme applied on reload). Pager, Back and Forward, and every page in the menu rendered with no console errors.
+- Not verified: a screen reader, Firefox and Safari, a real phone, and Forward/Back across a page reload on the trial server (it needs a restart to get the fallback).
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.
