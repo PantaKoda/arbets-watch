@@ -1,27 +1,293 @@
-// Shapes of the server's JSON. Everything here is untrusted text: render it as text only.
+// Shapes of the server's JSON. The server leaves out null fields, so anything that can be null is optional here.
+// Everything in these objects is untrusted text: render it as text only.
+
+export interface Concept {
+  id: string;
+  label: string;
+}
 
 export interface CandidateItem {
   id: string;
   state: string;
-  headline: string | null;
-  employer: string | null;
-  place: string | null;
-  worktime: string | null;
-  publishedUtc: string | null;
-  deadlineUtc: string | null;
-  url: string | null;
-  rating: string | null;
-  ratingReason: string | null;
+  headline: string;
+  employer?: string;
+  place?: string;
+  worktime?: string;
+  publishedUtc?: string;
+  deadlineUtc?: string;
+  url?: string;
+  rating?: string;
+  score?: number;
+  ratingReason?: string;
   ratingGaps: string[];
-  decisionReason: string | null;
-  docStatus: string | null;
-  appliedUtc: string | null;
+  ratingModel?: string;
+  decisionRule?: string;
+  decisionRuleName?: string;
+  decisionReason?: string;
+  duplicateOf?: string;
+  corrected: boolean;
+  docStatus?: string;
+  docFolder?: string;
+  docNote?: string;
+  appliedUtc?: string;
   unpublished: boolean;
   canUndo: boolean;
   stateUtc: string;
+  redoNote?: string;
+  checkLabel?: string;
 }
 
 export interface CandidatePage {
   items: CandidateItem[];
   more: boolean;
+}
+
+export interface HowToApply {
+  url?: string;
+  email?: string;
+  reference?: string;
+  information?: string;
+  other?: string;
+  viaPlatsbanken: boolean;
+}
+
+export interface RatingRecord {
+  ratedUtc: string;
+  verdict: string;
+  score: number;
+  reason: string;
+  gaps: string[];
+  model: string;
+  preferenceVersion: number;
+}
+
+export interface DecisionRecord {
+  id: number;
+  decidedUtc: string;
+  action: string;
+  from: string;
+  to: string;
+  reasons: string[];
+  note?: string;
+  hideSetting: string;
+}
+
+export interface AppEvent {
+  id: number;
+  kind: string;
+  source: "owner" | "system";
+  date?: string;
+  atUtc?: string;
+  note?: string;
+  createdUtc: string;
+}
+
+export interface Requirement {
+  category: string;
+  label: string;
+  required: boolean;
+}
+
+export interface CandidateDetail {
+  item: CandidateItem;
+  orgNumber?: string;
+  occupation?: Concept;
+  occupationGroup?: Concept;
+  occupationField?: Concept;
+  employmentType?: Concept;
+  duration?: Concept;
+  drivingLicenceRequired?: boolean;
+  experienceRequired?: boolean;
+  detailsStatus: string;
+  description?: string;
+  requirements: Requirement[];
+  textDropped: boolean;
+  origin: string;
+  howToApply?: HowToApply;
+  ratings: RatingRecord[];
+  decisions: DecisionRecord[];
+  events: AppEvent[];
+}
+
+export interface ActionAnswer {
+  result: string;
+  item?: CandidateItem;
+}
+
+export interface Status {
+  tabs: Record<string, number>;
+  states: Record<string, number>;
+  lastRefreshUtc?: string;
+  pcLastSeenUtc?: string;
+  hideMode: string;
+  followUps: number;
+  checkDue: boolean;
+  profileVersion: number;
+  lowDisk: boolean;
+  freeBytes?: number;
+  lastExportUtc?: string;
+  unexportedChanges: boolean;
+  workers: Record<string, string | undefined>;
+}
+
+export type HideMode = "off" | "no" | "below";
+
+export interface Settings {
+  hideMode: HideMode;
+  hideBelowScore: number;
+  noReplyWeeks: number;
+}
+
+export interface WhatIf {
+  setting: string;
+  prepared: number;
+  rated: number;
+  wouldHide: number;
+  items: { id: string; headline: string; employer?: string; verdict: string; score: number }[];
+}
+
+export interface Preferences {
+  version: number;
+  savedUtc?: string;
+  wants: string;
+  avoids: string;
+  dealBreakers: string;
+  maxLength: number;
+}
+
+export interface PreferenceVersion {
+  version: number;
+  savedUtc: string;
+  wants: string;
+  avoids: string;
+  dealBreakers: string;
+  note?: string;
+}
+
+export interface Check {
+  due: boolean;
+  lastCheckUtc?: string;
+  hidden: number;
+  items: CandidateItem[];
+}
+
+export interface FollowUp {
+  id: string;
+  headline: string;
+  employer?: string;
+  applied: string;
+}
+
+export interface FollowUps {
+  weeks: number;
+  items: FollowUp[];
+}
+
+export interface RetentionPolicy {
+  droppedDays: number;
+  unpublishedDays: number;
+}
+
+export interface PrunePlan {
+  droppedRows: number;
+  unpublishedRows: number;
+  fingerprints: number;
+  heldBackUnexported: number;
+}
+
+export interface Storage {
+  cacheBytes?: number;
+  pipelineBytes?: number;
+  pipelineSchema: string;
+  logBytes?: number;
+  freeBytes?: number;
+  minFreeBytes: number;
+  lowDisk: boolean;
+  lastExportUtc?: string;
+  lastExportBytes?: number;
+  unexportedChanges: boolean;
+  lastPruneUtc?: string;
+  rows: Record<string, number>;
+  retention: RetentionPolicy;
+  cacheAds: number;
+}
+
+export interface PlaceRegion {
+  id: string;
+  label: string;
+  municipalities: Concept[];
+}
+
+export type ConceptMode = "off" | "keepOnly" | "exclude";
+
+export interface ConceptRule {
+  mode: ConceptMode;
+  concepts: Concept[];
+}
+
+export type ConceptRuleKey = "occupationFields" | "occupationGroups" | "employmentTypes" | "durations";
+
+export interface Places {
+  allSweden: boolean;
+  regions: string[];
+  municipalities: string[];
+}
+
+export interface Profile {
+  schema: 1;
+  places: Places;
+  worktime: string[];
+  occupationFields: ConceptRule;
+  occupationGroups: ConceptRule;
+  title: { require: string[]; exclude: string[] };
+  description: { require: string[]; exclude: string[] };
+  excludeEmployers: string[];
+  dropIfDrivingLicenceRequired: boolean;
+  dropIfExperienceRequired: boolean;
+  employmentTypes: ConceptRule;
+  durations: ConceptRule;
+  repost: { enabled: boolean; days: number };
+}
+
+export interface ProfileAnswer {
+  version: number;
+  savedUtc?: string;
+  profile?: unknown;
+  rules: { id: string; name: string }[];
+}
+
+export interface ObservedConcept extends Concept {
+  count: number;
+}
+
+export interface PreviewSample {
+  id: string;
+  headline: string;
+  employer?: string;
+  place?: string;
+  rule: string;
+  ruleName: string;
+  reason: string;
+}
+
+export interface RuleCount {
+  rule: string;
+  name: string;
+  count: number;
+}
+
+export interface Preview {
+  days: number;
+  evaluated: number;
+  kept: number;
+  dropped: number;
+  duplicates: number;
+  perRule: RuleCount[];
+  wouldChange: number;
+  alreadyHandled: number;
+  awaitingDetails: number;
+  notYetCandidates: number;
+  keptSamples: PreviewSample[];
+  droppedSamples: PreviewSample[];
+  earlier: { ads: number; kept: number; perRule: RuleCount[]; droppedSamples: PreviewSample[] };
 }

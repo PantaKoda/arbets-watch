@@ -39,3 +39,8 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
   }
   return data as T;
 }
+
+/** An error's message for the screen. */
+export function describe(error: unknown): string {
+  return error instanceof Error ? error.message : "Something went wrong.";
+}
