@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import {
   TABS, actionsFor, adLink, ageText, bytesText, conceptChoices, dateText, deadlineText, emptyProfile, hideSettingText, isConceptId, linesToList,
   listToLines, mailLink, normalizeProfile, placeSummary, planLines, profileFileName, profileProblems, ratingText, retentionProblems, setMunicipality,
-  setRegion, stateLabel, tabLabelOf, todayIso, toggleConcept, toggleReason, toggleWorktime, webLink, whenText,
+  setRegion, stateLabel, tabLabelOf, todayIso, toggleConcept, toggleReason, toggleWorktime, webLink, whenText, placesText, ruleSummaries,
+  conceptRuleName, changedGroups, profileKey, pageFrom,
 } from "./logic";
 import type { CandidateItem } from "./types";
 
@@ -13,7 +14,7 @@ describe("lists and actions", () => {
   test("the tabs are the ones the server knows", () => {
     expect(TABS.map((t) => t.id)).toEqual(["review", "hidden", "progress", "applied", "rejected", "filtered"]);
     expect(tabLabelOf("skipped")).toBe("Skipped");
-    expect(tabLabelOf("ready")).toBe("In progress");
+    expect(tabLabelOf("ready")).toBe("Papers");
     expect(stateLabel("duplicate")).toBe("Repost");
   });
 
@@ -164,5 +165,67 @@ describe("storage", () => {
 
   test("the rules file name carries the version and the date", () => {
     expect(profileFileName(4, NOW)).toBe("arbetswatch-rules-v4-2026-12-10.json");
+  });
+});
+
+describe("filter overview", () => {
+  const regions = [
+    { id: "r-vg", label: "Västra Götalands län", municipalities: [{ id: "m-gbg", label: "Göteborg" }, { id: "m-mdl", label: "Mölndal" }] },
+    { id: "r-ha", label: "Hallands län", municipalities: [{ id: "m-hst", label: "Halmstad" }] },
+  ];
+
+  test("places read as names, shortened with a count", () => {
+    const places = { allSweden: false, regions: ["r-ha"], municipalities: ["m-mdl", "m-gbg"] };
+    expect(placesText(places, regions)).toBe("Göteborg, Mölndal, all of Hallands län");
+    expect(placesText({ allSweden: true, regions: [], municipalities: [] }, regions)).toBe("All of Sweden, and ads without a place");
+    expect(placesText({ allSweden: false, regions: [], municipalities: [] }, regions)).toBe("None chosen");
+    expect(placesText({ allSweden: false, regions: ["r-ha"], municipalities: [] }, regions)).toBe("All of Hallands län");
+    expect(placesText(places, regions, 2)).toBe("Göteborg and 2 more");
+    expect(placesText({ allSweden: false, regions: [], municipalities: ["unknown-id"] }, regions)).toBe("unknown-id");
+  });
+
+  test("each rule group has a one-line summary, and Off when it lets everything through", () => {
+    const fresh = ruleSummaries(emptyProfile(), regions);
+    expect(fresh.map((s) => s.id)).toEqual(["places", "hours", "title", "description", "employers", "requirements", "occupations", "reposts"]);
+    // A new profile lets everything through, except that reposts are marked from the start.
+    expect(fresh.filter((s) => !s.off).map((s) => s.id)).toEqual(["reposts"]);
+    expect(fresh.filter((s) => s.off && s.id !== "places" && s.id !== "hours").every((s) => s.summary === "Off")).toBe(true);
+
+    const p = emptyProfile();
+    p.places = { allSweden: false, regions: ["r-ha"], municipalities: ["m-gbg", "m-mdl"] };
+    p.worktime = ["full"];
+    p.title = { require: [], exclude: ["senior", "chef", "lead"] };
+    p.description = { require: ["python"], exclude: ["körkort"] };
+    p.excludeEmployers = ["Bemanning AB"];
+    p.dropIfDrivingLicenceRequired = true;
+    p.occupationGroups = { mode: "keepOnly", concepts: [{ id: "a", label: "A" }, { id: "b", label: "B" }] };
+    p.repost = { enabled: true, days: 30 };
+    const s = Object.fromEntries(ruleSummaries(p, regions).map((r) => [r.id, r.summary]));
+    expect(s).toEqual({
+      places: "Göteborg, Mölndal, all of Hallands län",
+      hours: "Full time",
+      title: "Must not have 3 words",
+      description: "Must have one of 1 word; must not have 1 word",
+      employers: "1 employer left out",
+      requirements: "Drop ads that require a driving licence",
+      occupations: `${conceptRuleName("occupationGroups")}: keep only 2`,
+      reposts: "Marked when posted again within 30 days",
+    });
+    p.worktime = ["part", "none"];
+    expect(ruleSummaries(p, regions)[1]!.summary).toBe("Part time, not given");
+  });
+
+  test("the draft's changed groups, and a stable key whatever the order of fields", () => {
+    const saved = emptyProfile();
+    const draft = { ...emptyProfile(), worktime: ["full" as const], repost: { enabled: true, days: 7 } };
+    expect([...changedGroups(saved, draft)].sort()).toEqual(["hours", "reposts"]);
+    expect(changedGroups(saved, emptyProfile()).size).toBe(0);
+    const reordered = Object.fromEntries(Object.entries(saved).reverse()) as typeof saved;
+    expect(profileKey(reordered)).toBe(profileKey(saved));
+  });
+
+  test("a page number from the address is a whole number from 1", () => {
+    expect(pageFrom("3")).toBe(3);
+    for (const bad of [undefined, "", "0", "-1", "2.5", "x", "1e9", ["4", "5"]]) expect(pageFrom(bad as string), String(bad)).toBe(bad?.[0] === "4" ? 4 : 1);
   });
 });

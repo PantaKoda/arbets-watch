@@ -83,6 +83,24 @@ test('the phone interface writes no markup and builds no form', () => {
   }
 });
 
+test("the phone interface's page and its theme script stay within the CSP", () => {
+  const ui = join(root, '..', '..', '..', 'ui');
+  const forbidden = /innerHTML|outerHTML|insertAdjacentHTML|setHTML|createContextualFragment|document\.write|\beval\(|new Function|setTimeout\(['"`]|srcdoc|DOMParser|https?:\/\//;
+  const publicScripts = files(join(ui, 'public')).filter((path) => path.endsWith('.js'));
+  assert.ok(publicScripts.some((path) => path.endsWith('theme-boot.js')));
+  for (const path of publicScripts) {
+    assert.ok(!forbidden.test(readFileSync(path, 'utf8')), relative(ui, path));
+  }
+  const page = readFileSync(join(ui, 'index.html'), 'utf8');
+  assert.ok(!/<style/i.test(page) && !/\sstyle=/i.test(page) && !/\son[a-z]+=/i.test(page), 'index.html: inline style or handler');
+  for (const [tag] of page.matchAll(/<script\b[^>]*>/gi)) {
+    assert.ok(/\ssrc="\//.test(tag), `index.html: inline script ${tag}`);
+  }
+  for (const [, url] of page.matchAll(/(?:src|href)="([^"]+)"/gi)) {
+    assert.ok(url.startsWith('/'), `index.html: ${url}`);
+  }
+});
+
 test('no key or token handling exists in the frontend', () => {
   for (const { name, text } of all) {
     assert.ok(!/DeepL-Auth-Key|authorization|api[_-]?key/i.test(text), name);
