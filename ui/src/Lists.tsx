@@ -2,20 +2,20 @@
 // has its own address with the page in it (?page=2), and an ad opens at the list's address plus its ID: beside the list
 // on a wide screen, in its place on a phone.
 import type { JSX } from "@solidjs/web";
-import { useParams, useSearchParams } from "@solidjs/router";
+import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { Pagination, PaginationEllipsis, PaginationItem, PaginationLink, PaginationList, PaginationNext, PaginationPrevious } from "@ui-sdk/solid/pagination";
 import { Errored, For, Loading, Show, createMemo, createSignal } from "solid-js";
 import { runAction } from "./actions";
-import { AdDetail } from "./AdDetail";
+import { AdDetail, SearchBadges } from "./AdDetail";
 import { api } from "./api";
 import { Banners, type BannerKind } from "./Banners";
 import { Icon, type IconName } from "./Icon";
-import { actionLabel, actionsFor, ageText, dateText, deadlineText, pageFrom, ratingText, stateLabel, todayIso, whenText } from "./logic";
+import { actionLabel, actionsFor, ageText, dateText, deadlineText, isSearchId, pageFrom, ratingText, stateLabel, todayIso, whenText } from "./logic";
 import { to } from "./nav";
 import { EmptyState, Load, PageHeader } from "./Page";
 import { useStatus } from "./Shell";
 import { act, epoch, failed, now, reload, say, tick } from "./state";
-import type { CandidateItem, CandidatePage, Check, FollowUps } from "./types";
+import type { CandidateItem, CandidatePage, Check, FollowUps, ProfileAnswer, SearchMatch } from "./types";
 
 export const PAGE_SIZE = 25;
 
@@ -87,8 +87,9 @@ export const LISTS = {
 } satisfies Record<string, ListDef>;
 
 /** The first page of a tab or the next: the server's own paging, with the count from the status for page numbers. */
-async function loadPage(tab: string, page: number): Promise<CandidatePage> {
-  return api<CandidatePage>(`/api/pipeline/candidates?tab=${encodeURIComponent(tab)}&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`);
+async function loadPage(tab: string, page: number, search: string | undefined): Promise<CandidatePage> {
+  const only = search ? `&search=${encodeURIComponent(search)}` : "";
+  return api<CandidatePage>(`/api/pipeline/candidates?tab=${encodeURIComponent(tab)}&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}${only}`);
 }
 
 /** A list and the ad opened from it, side by side when there is room. */
@@ -114,15 +115,27 @@ function Split(props: { list: JSX.Element; id: string | undefined; detail: (id: 
   );
 }
 
-function withPage(href: string, page: number): string {
-  return page > 1 ? `${href}?page=${page}` : href;
+/** A list's address with its page and the search it is narrowed to, if any. */
+function withPage(href: string, page: number, search?: string): string {
+  const query = new URLSearchParams();
+  if (search) query.set("search", search);
+  if (page > 1) query.set("page", String(page));
+  const text = query.toString();
+  return text ? `${href}?${text}` : href;
+}
+
+/** The search a list is narrowed to (?search=id), when the address names a valid one. */
+function searchFrom(value: string | string[] | undefined): string | undefined {
+  const text = Array.isArray(value) ? value[0] : value;
+  return text && isSearchId(text) ? text : undefined;
 }
 
 export function ListScreen(props: { list: ListDef }) {
   const params = useParams();
   const [search] = useSearchParams();
   const page = () => pageFrom(search.page);
-  const back = () => withPage(props.list.path, page());
+  const only = () => (props.list.tab === "filtered" ? undefined : searchFrom(search.search));
+  const back = () => withPage(props.list.path, page(), only());
 
   return (
     <Split
@@ -132,7 +145,10 @@ export function ListScreen(props: { list: ListDef }) {
         <>
           <PageHeader title={props.list.title} lead={props.list.lead} />
           <Banners show={props.list.banners} />
-          <AdList list={props.list} page={page()} selected={params.id} />
+          <Show when={props.list.tab !== "filtered"}>
+            <SearchFilter path={props.list.path} selected={only()} />
+          </Show>
+          <AdList list={props.list} page={page()} search={only()} selected={params.id} />
         </>
       }
       detail={(id) => <AdDetail id={id} back={{ href: back(), label: props.list.title }} />}
@@ -140,15 +156,51 @@ export function ListScreen(props: { list: ListDef }) {
   );
 }
 
-function AdList(props: { list: ListDef; page: number; selected: string | undefined }) {
+/**
+ * "All searches" or one of them, when the saved filters have two or more searches (or the address names one). The
+ * choice goes into the address, so a narrowed list can be bookmarked and the back link returns to it.
+ */
+function SearchFilter(props: { path: string; selected: string | undefined }) {
+  const navigate = useNavigate();
+  const searches = createMemo(async () => {
+    epoch();
+    const answer = await api<ProfileAnswer>("/api/pipeline/profile");
+    const raw = (answer.profile as { searches?: unknown } | undefined)?.searches;
+    return Array.isArray(raw)
+      ? raw.filter((s): s is SearchMatch => typeof s?.id === "string" && typeof s?.name === "string" && isSearchId(s.id)).map((s) => ({ id: s.id, name: s.name }))
+      : [];
+  });
+  return (
+    <Errored fallback={null}>
+      <Loading fallback={null}>
+        <Show when={searches().length > 1 || props.selected}>
+          <label class="field inline search-filter">
+            <span class="field-label">Search</span>
+            <select value={props.selected ?? ""} onChange={(e) => navigate(withPage(props.path, 1, e.currentTarget.value || undefined))}>
+              <option value="">All searches</option>
+              <For each={searches()}>{(s) => <option value={s.id}>{s.name}</option>}</For>
+              <Show when={props.selected && !searches().some((s) => s.id === props.selected)}>
+                <option value={props.selected}>A search no longer in your filters</option>
+              </Show>
+            </select>
+          </label>
+        </Show>
+      </Loading>
+    </Errored>
+  );
+}
+
+function AdList(props: { list: ListDef; page: number; search: string | undefined; selected: string | undefined }) {
   const status = useStatus();
   const data = createMemo(async () => {
     epoch();
     tick();
-    return loadPage(props.list.tab, props.page);
+    return loadPage(props.list.tab, props.page, props.search);
   });
-  // Without the status (loading, or it failed) the pager goes by "more" alone.
-  const pager = (total: () => number | undefined) => <Pager path={props.list.path} page={props.page} total={total()} more={data().more} />;
+  // Without the status (loading, or it failed), or narrowed to one search, the pager goes by "more" alone.
+  const pager = (total: () => number | undefined) => (
+    <Pager path={props.list.path} search={props.search} page={props.page} total={props.search ? undefined : total()} more={data().more} />
+  );
 
   return (
     <Load rows={5} label="Loading ads…">
@@ -158,12 +210,21 @@ function AdList(props: { list: ListDef; page: number; selected: string | undefin
           <Show
             when={props.page > 1}
             fallback={
-              <EmptyState icon={props.list.icon} title={props.list.empty.title} action={props.list.empty.action && <a class="button" href={props.list.empty.action.href}>{props.list.empty.action.label}</a>}>
-                {props.list.empty.text}
-              </EmptyState>
+              <Show
+                when={!props.search}
+                fallback={
+                  <EmptyState icon="search" title="Nothing from this search here" action={<a class="button" href={props.list.path}>Show all searches</a>}>
+                    No ad in this list was kept by this search.
+                  </EmptyState>
+                }
+              >
+                <EmptyState icon={props.list.icon} title={props.list.empty.title} action={props.list.empty.action && <a class="button" href={props.list.empty.action.href}>{props.list.empty.action.label}</a>}>
+                  {props.list.empty.text}
+                </EmptyState>
+              </Show>
             }
           >
-            <EmptyState icon={props.list.icon} title="This page is empty" action={<a class="button" href={props.list.path}>Back to the first page</a>}>
+            <EmptyState icon={props.list.icon} title="This page is empty" action={<a class="button" href={withPage(props.list.path, 1, props.search)}>Back to the first page</a>}>
               The list has fewer pages now.
             </EmptyState>
           </Show>
@@ -171,7 +232,7 @@ function AdList(props: { list: ListDef; page: number; selected: string | undefin
       >
         <ul class="ad-list" aria-label={props.list.title}>
           <For each={data().items}>
-            {(item) => <AdRow item={item} href={withPage(`${props.list.path}/${encodeURIComponent(item.id)}`, props.page)} selected={item.id === props.selected} />}
+            {(item) => <AdRow item={item} href={withPage(`${props.list.path}/${encodeURIComponent(item.id)}`, props.page, props.search)} selected={item.id === props.selected} />}
           </For>
         </ul>
         <Errored fallback={pager(() => undefined)}>
@@ -182,7 +243,7 @@ function AdList(props: { list: ListDef; page: number; selected: string | undefin
   );
 }
 
-function Pager(props: { path: string; page: number; total: number | undefined; more: boolean }) {
+function Pager(props: { path: string; search?: string; page: number; total: number | undefined; more: boolean }) {
   const count = () => (props.total !== undefined ? Math.max(1, Math.ceil(props.total / PAGE_SIZE)) : props.page + (props.more ? 1 : 0));
   return (
     <Show when={count() > 1}>
@@ -192,7 +253,7 @@ function Pager(props: { path: string; page: number; total: number | undefined; m
             {props.total === 1 ? "1 ad" : `${props.total?.toLocaleString("sv-SE")} ads`} · page {props.page} of {count()}
           </p>
         </Show>
-        <Pagination aria-label="Pages" page={props.page} pageCount={count()} siblings={1} boundaries={1} getHref={(p) => withPage(props.path, p)} class="pager">
+        <Pagination aria-label="Pages" page={props.page} pageCount={count()} siblings={1} boundaries={1} getHref={(p) => withPage(props.path, p, props.search)} class="pager">
           <PaginationList class="pager-list">
             {({ items }) => (
               <>
@@ -264,6 +325,7 @@ export function AdRow(props: { item: CandidateItem; href: string; selected?: boo
           <Show when={props.item.state !== "new" && props.item.state !== "shortlisted"}>
             <span class="badge plain">{stateLabel(props.item.state)}</span>
           </Show>
+          <SearchBadges matched={props.item.matchedSearches} />
         </span>
         <Show when={props.item.ratingReason ?? props.item.decisionReason}>{(text) => <span class="ad-reason">{text()}</span>}</Show>
         <Show when={papers()}>{(p) => <span class={`ad-reason ${p().tone}`}>{p().text}</span>}</Show>

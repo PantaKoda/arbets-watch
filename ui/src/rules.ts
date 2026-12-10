@@ -46,6 +46,8 @@ function storeDraft(next: StoredDraft | undefined): void {
 /** The last preview: the exact draft it was run on (as profileKey), and its answer. */
 export const [preview, setPreview] = createSignal<{ key: string; result: Preview } | undefined>();
 export const [previewDays, setPreviewDays] = createSignal(30);
+/** Templates ticked on the Templates page, waiting to be added (kept while moving between pages); while there are some, that page shows its own bar. */
+export const [templatesChosen, setTemplatesChosen] = createSignal<ReadonlySet<string>>(new Set<string>());
 
 export interface RulesLoaded {
   answer: ProfileAnswer;

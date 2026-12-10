@@ -54,15 +54,14 @@ export const NAV: readonly NavEntry[] = [
     href: to("/filters"),
     hint: "The rules that decide which new ads reach To review.",
     items: [
-      { label: "Overview", href: to("/filters"), hint: "Every rule and its current value." },
-      { label: "Templates", href: to("/filters/templates"), hint: "Example rules for common jobs, to start from." },
+      { label: "Overview", href: to("/filters"), hint: "Shared rules and your searches." },
+      { label: "Searches", href: `${to("/filters")}#searches`, hint: "One per kind of job: occupations and words." },
+      { label: "Templates", href: to("/filters/templates"), hint: "Example searches for common jobs; add several at once." },
       { label: "Places", href: to("/filters/places"), hint: "Län and municipalities." },
       { label: "Working hours", href: to("/filters/hours"), hint: "Full time, part time, not given." },
-      { label: "Title words", href: to("/filters/title"), hint: "Words a title must or must not have." },
-      { label: "Description words", href: to("/filters/description"), hint: "Words in the ad's text." },
+      { label: "Employment", href: to("/filters/employment"), hint: "Employment type and duration." },
       { label: "Employers", href: to("/filters/employers"), hint: "Employers to leave out." },
       { label: "Requirements", href: to("/filters/requirements"), hint: "Driving licence and experience." },
-      { label: "Occupations and employment", href: to("/filters/occupations"), hint: "Fields, groups, employment and duration." },
       { label: "Reposts", href: to("/filters/reposts"), hint: "The same ad posted again." },
       { label: "Preview and save", href: to("/filters/preview"), hint: "Test changes on recent ads, then save." },
       { label: "Re-run on earlier ads", href: to("/filters/rerun"), hint: "Decide recent ads again with the saved rules." },
@@ -99,6 +98,9 @@ export const NAV: readonly NavEntry[] = [
 /** Whether a menu link is the current page: the same address, or an ad opened from its list. */
 export function isCurrent(href: string, pathname: string): boolean {
   const path = pathname.replace(/\/+$/, "") || BASE;
+  // A link to a part of a page (Filters → Searches) is current on the pages beneath that part: /filters/searches/….
+  const [page, part] = href.split("#");
+  if (part) return path.startsWith(`${page!.replace(/\/+$/, "")}/${part}/`);
   const target = href.replace(/\/+$/, "");
   if (path === target) return true;
   // A section's overview link is current only on itself; list links stay current while one of their ads is open.

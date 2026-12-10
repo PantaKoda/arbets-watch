@@ -1,8 +1,10 @@
-// Filters: the hard rules that decide which new ads enter the pipeline. An overview lists each rule group with its
-// current value; each group has a page of its own. All pages edit one draft (rules.ts): an "unsaved changes" bar leads
-// to Preview, which tests the draft on recent ads, and only a previewed draft can be saved.
+// Filters: the hard rules that decide which new ads enter the pipeline. Shared rules (places, hours, employment,
+// employers, requirements, reposts) apply to every ad; then one or more searches, each with its own occupations and
+// words: an ad is kept when it passes the shared rules and any one search. The overview lists both; each shared group
+// and each search has a page of its own. All pages edit one draft (rules.ts): an "unsaved changes" bar leads to
+// Preview, which tests the draft on recent ads, and only a previewed draft can be saved.
 import type { JSX } from "@solidjs/web";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
 } from "@ui-sdk/solid/alert-dialog";
@@ -12,29 +14,40 @@ import { ApiError, api } from "./api";
 import { Banners } from "./Banners";
 import { Icon, type IconName } from "./Icon";
 import {
-  CONCEPT_RULE_KEYS, MAX_KEYWORD, MAX_LIST_ITEMS, WORKTIMES, aria, changedGroups, conceptChoices, conceptRuleName, isConceptId, linesToList, listToLines,
-  normalizeProfile, placesText, profileFileName, profileKey, profileProblems, ruleSummaries, setAllSweden, setMunicipality, setRegion, toggleConcept,
-  toggleWorktime, whenText, type RuleGroupId,
+  MAX_KEYWORD, MAX_LIST_ITEMS, MAX_SEARCHES, MAX_SEARCH_NAME, SEARCH_CONCEPT_KEYS, SHARED_CONCEPT_KEYS, WORKTIMES, addSearch, aria, changeCount,
+  changedGroups, changedSearches, conceptChoices, conceptRuleName, duplicateSearch, emptySearch, isConceptId, linesToList, listToLines, normalizeProfile,
+  placesText, profileFileName, profileKey, profileProblems, removeSearch, ruleSummaries, searchSummary, setAllSweden, setMunicipality, setRegion,
+  toggleConcept, toggleWorktime, updateSearch, whenText, wordRuleText, type RuleGroupId,
 } from "./logic";
 import { to } from "./nav";
 import { helpHref } from "./Help";
 import { Callout, EmptyState, Facts, Load, PageHeader, Section } from "./Page";
-import { RulesContext, draftSaved, preview, previewDays, setPreview, setPreviewDays, useRules, type Rules } from "./rules";
+import { RulesContext, draftSaved, preview, previewDays, setPreview, setPreviewDays, templatesChosen, useRules, type Rules } from "./rules";
 import { failed, formVersion, now, reloadForms, say } from "./state";
-import type { ConceptMode, ConceptRuleKey, ObservedConcept, PlaceRegion, Places, Preview, PreviewSample, ProfileAnswer, RuleCount } from "./types";
+import type { ConceptMode, ConceptRule, ConceptRuleKey, ObservedConcept, PlaceRegion, Places, Preview, PreviewSample, ProfileAnswer, RuleCount, Search } from "./types";
 
 const MAX_DAYS = 90;
 const MAX_IMPORT_BYTES = 64 * 1024;
 
+/** The shared rule groups, in the order the rules run. */
 export const GROUPS: readonly { id: RuleGroupId; icon: IconName; path: string }[] = [
   { id: "places", icon: "map", path: to("/filters/places") },
   { id: "hours", icon: "clock", path: to("/filters/hours") },
-  { id: "title", icon: "text", path: to("/filters/title") },
-  { id: "description", icon: "papers", path: to("/filters/description") },
+  { id: "employment", icon: "briefcase", path: to("/filters/employment") },
   { id: "employers", icon: "building", path: to("/filters/employers") },
   { id: "requirements", icon: "badge", path: to("/filters/requirements") },
-  { id: "occupations", icon: "briefcase", path: to("/filters/occupations") },
   { id: "reposts", icon: "repeat", path: to("/filters/reposts") },
+];
+
+/** A search's page, and the pages of its parts. */
+export const searchPath = (id: string, part?: SearchPart) => to(`/filters/searches/${encodeURIComponent(id)}${part ? `/${part}` : ""}`);
+
+export type SearchPart = "occupations" | "title" | "description";
+
+const SEARCH_PARTS: readonly { id: SearchPart; label: string; icon: IconName }[] = [
+  { id: "occupations", label: "Occupations", icon: "briefcase" },
+  { id: "title", label: "Title words", icon: "text" },
+  { id: "description", label: "Description words", icon: "papers" },
 ];
 
 /** Loads the saved rules and the places once for every Filters page, and shows the unsaved-changes bar. */
@@ -59,15 +72,17 @@ export function FiltersLayout(props: { children?: JSX.Element }) {
 function UnsavedBar() {
   const rules = useRules();
   const location = useLocation();
-  const onPreview = () => location.pathname.replace(/\/$/, "") === to("/filters/preview");
-  const changed = () => changedGroups(rules.saved(), rules.current()).size;
+  const path = () => location.pathname.replace(/\/$/, "");
+  // The Preview page has its own save step; the Templates page shows its own bar while templates are ticked.
+  const hidden = () => path() === to("/filters/preview") || (path() === to("/filters/templates") && templatesChosen().size > 0);
+  const changed = () => changeCount(rules.saved(), rules.current());
   return (
-    <Show when={rules.dirty() && !onPreview()}>
+    <Show when={rules.dirty() && !hidden()}>
       <div class="unsaved-bar" role="region" aria-label="Unsaved changes">
         <div class="container unsaved-inner">
           <p>
             <strong>Unsaved changes</strong>
-            <span class="muted"> · {changed() === 1 ? "1 rule group" : `${changed()} rule groups`} changed. Nothing is used until you preview and save.</span>
+            <span class="muted"> · {changed() === 1 ? "1 part of the rules" : `${changed()} parts of the rules`} changed. Nothing is used until you preview and save.</span>
           </p>
           <div class="actions">
             <button type="button" class="button quiet" onClick={() => rules.discard()}>
@@ -91,15 +106,25 @@ function versionLine(rules: Rules): string {
 
 export function FiltersOverview() {
   const rules = useRules();
+  const navigate = useNavigate();
   const summaries = createMemo(() => ruleSummaries(rules.current(), rules.loaded().regions));
   const changed = createMemo(() => changedGroups(rules.saved(), rules.current()));
+  const searchesChanged = createMemo(() => changedSearches(rules.saved(), rules.current()));
   const iconOf = (id: RuleGroupId) => GROUPS.find((g) => g.id === id)!;
+  const searches = () => rules.current().searches;
+
+  const newSearch = () => {
+    const next = addSearch(rules.current(), emptySearch("search", "New search"));
+    if (next === rules.current()) return;
+    rules.replace(next);
+    navigate(searchPath(next.searches.at(-1)!.id));
+  };
 
   return (
     <>
       <PageHeader
         title="Filters"
-        lead="These rules decide which new ads reach To review. Open a group to change it; then preview the changes on recent ads and save."
+        lead="These rules decide which new ads reach To review. Shared rules apply to every ad; then an ad is kept if it fits any one of your searches. Open a part to change it; then preview the changes on recent ads and save."
         actions={
           <a class="button small quiet" href={helpHref("filters")}>
             <Icon name="help" size={16} />
@@ -109,7 +134,9 @@ export function FiltersOverview() {
       />
       <Banners show={["rules"]} />
       <p class="muted small">{versionLine(rules)}</p>
-      <ul class="rule-list" aria-label="Rule groups">
+      <h2 class="list-heading">Shared rules</h2>
+      <p class="muted small">Every ad must pass these, whichever search it fits.</p>
+      <ul class="rule-list" aria-label="Shared rules">
         <For each={summaries()}>
           {(s) => (
             <li>
@@ -132,14 +159,57 @@ export function FiltersOverview() {
           )}
         </For>
       </ul>
-      <div class="card-grid two">
-        <a class="link-card" href={to("/filters/templates")}>
-          <Icon name="briefcase" />
-          <span>
-            <strong>Templates</strong>
-            <span class="muted small">Example rules for common jobs, to start from and adapt.</span>
-          </span>
+      <h2 class="list-heading" id="searches">
+        Searches
+      </h2>
+      <p class="muted small">
+        {searches().length === 0
+          ? "No searches: the shared rules alone decide. Add one search per kind of job, for example a developer search and a warehouse search."
+          : "An ad is kept if it fits any one of these; each has its own occupations and words."}
+        <Show when={searchesChanged().removed > 0}>
+          {" "}
+          {searchesChanged().removed === 1 ? "1 saved search removed." : `${searchesChanged().removed} saved searches removed.`}
+        </Show>
+      </p>
+      <Show when={searches().length > 0}>
+        <ul class="rule-list" aria-label="Searches">
+          <For each={searches()}>
+            {(s) => (
+              <li>
+                <a class="rule-row" href={searchPath(s.id)}>
+                  <span class="rule-icon">
+                    <Icon name="search" />
+                  </span>
+                  <span class="rule-text">
+                    <span class="rule-label">
+                      {s.name || "Unnamed search"}
+                      <Show when={searchesChanged().changed.has(s.id)}>
+                        <span class="badge accent">{rules.saved().searches.some((x) => x.id === s.id) ? "Changed" : "New"}</span>
+                      </Show>
+                    </span>
+                    <span class="rule-summary">{searchSummary(s)}</span>
+                  </span>
+                  <Icon name="chevronRight" class="rule-chevron" />
+                </a>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <div class="actions">
+        <a class="button" href={to("/filters/templates")}>
+          <Icon name="briefcase" size={16} />
+          Add from templates
         </a>
+        <button type="button" class="button quiet" disabled={searches().length >= MAX_SEARCHES} onClick={newSearch}>
+          <Icon name="plus" size={16} />
+          New empty search
+        </button>
+      </div>
+      <Show when={searches().length >= MAX_SEARCHES}>
+        <p class="field-hint">At most {MAX_SEARCHES} searches.</p>
+      </Show>
+      <div class="card-grid two">
         <a class="link-card" href={to("/filters/preview")}>
           <Icon name="eye" />
           <span>
@@ -166,7 +236,21 @@ export function FiltersOverview() {
   );
 }
 
-/** The frame of one rule group's page: a way back, the title, and the next group. */
+function Problems() {
+  const rules = useRules();
+  const problems = () => profileProblems(rules.current());
+  return (
+    <Show when={problems().length > 0}>
+      <Callout tone="warn" title="Fix before saving">
+        <ul class="plain-list">
+          <For each={problems()}>{(p) => <li>{p}</li>}</For>
+        </ul>
+      </Callout>
+    </Show>
+  );
+}
+
+/** The frame of one shared rule group's page: a way back, the title, and the next group. */
 function GroupPage(props: { id: RuleGroupId; title: string; lead: string; children: JSX.Element }) {
   const rules = useRules();
   const index = () => GROUPS.findIndex((g) => g.id === props.id);
@@ -175,18 +259,12 @@ function GroupPage(props: { id: RuleGroupId; title: string; lead: string; childr
     const n = next();
     return n ? ruleSummaries(rules.current(), rules.loaded().regions).find((s) => s.id === n.id)?.label : undefined;
   };
-  const problems = () => profileProblems(rules.current());
   return (
     <>
       <PageHeader title={props.title} lead={props.lead} back={{ href: to("/filters"), label: "Filters" }} />
+      <p class="eyebrow">Shared rule: applies to every search</p>
       <div class="stack">{props.children}</div>
-      <Show when={problems().length > 0}>
-        <Callout tone="warn" title="Fix before saving">
-          <ul class="plain-list">
-            <For each={problems()}>{(p) => <li>{p}</li>}</For>
-          </ul>
-        </Callout>
-      </Show>
+      <Problems />
       <nav class="group-nav" aria-label="Rule groups">
         <a class="button quiet" href={to("/filters")}>
           <Icon name="arrowLeft" size={16} />
@@ -417,37 +495,6 @@ function LinesField(props: { label: string; hint: string; value: readonly string
   );
 }
 
-export function WordsPage(props: { field: "title" | "description" }) {
-  const rules = useRules();
-  const title = () => props.field === "title";
-  return (
-    <GroupPage
-      id={props.field}
-      title={title() ? "Title words" : "Description words"}
-      lead={
-        title()
-          ? "An ad is kept if its title has one of the first list and none of the second. Words match inside longer words and ignore capitals: “lärare” also matches Förskollärare."
-          : "The same, for the ad's full text, checked once its details arrive. Example: must contain “python” keeps only ads that mention Python."
-      }
-    >
-      <Section>
-        <LinesField
-          label="Must contain one of"
-          hint="An ad is kept only if it has at least one of these."
-          value={rules.current()[props.field].require}
-          onChange={(list) => rules.edit((p) => ({ ...p, [props.field]: { ...p[props.field], require: list } }))}
-        />
-        <LinesField
-          label="Must not contain"
-          hint="An ad with any of these is dropped."
-          value={rules.current()[props.field].exclude}
-          onChange={(list) => rules.edit((p) => ({ ...p, [props.field]: { ...p[props.field], exclude: list } }))}
-        />
-      </Section>
-    </GroupPage>
-  );
-}
-
 export function EmployersPage() {
   const rules = useRules();
   return (
@@ -542,19 +589,24 @@ export function RepostsPage() {
   );
 }
 
-// ---- Occupations and employment ----------------------------------------------------------------------------------
+// ---- Employment (shared) ---------------------------------------------------------------------------------------
 
-export function OccupationsPage() {
+/** Concepts seen in ads of the last 30 days, for the pickers. */
+function useObserved() {
+  return createMemo(async () => api<Partial<Record<ConceptRuleKey, ObservedConcept[]>>>("/api/pipeline/occupations?days=30"));
+}
+
+export function EmploymentPage() {
   const rules = useRules();
-  const observed = createMemo(async () => api<Partial<Record<ConceptRuleKey, ObservedConcept[]>>>("/api/pipeline/occupations?days=30"));
+  const observed = useObserved();
   return (
     <GroupPage
-      id="occupations"
-      title="Occupations and employment"
-      lead="Keep only, or drop, ads by occupation field and group, kind of employment and duration, for example keep only Data/IT. “Keep only these” also drops ads that don't say. The choices are those seen in the last 30 days."
+      id="employment"
+      title="Employment type and duration"
+      lead="Keep only, or drop, ads by kind of employment and how long it lasts, for every search: for example drop Behovsanställning. “Keep only these” also drops ads that don't say. The choices are those seen in the last 30 days."
     >
-      <Load rows={4}>
-        <For each={CONCEPT_RULE_KEYS}>
+      <Load rows={3}>
+        <For each={SHARED_CONCEPT_KEYS}>
           {(key) => (
             <ConceptRuleEditor
               name={conceptRuleName(key)}
@@ -569,6 +621,247 @@ export function OccupationsPage() {
       </Load>
     </GroupPage>
   );
+}
+
+// ---- Searches ------------------------------------------------------------------------------------------------------
+
+/** The search the address names, or a note that there is none (removed, or a draft discarded). */
+function WithSearch(props: { children: (search: () => Search) => JSX.Element }) {
+  const rules = useRules();
+  const params = useParams();
+  const search = () => rules.current().searches.find((s) => s.id === params.id);
+  return (
+    <Show
+      when={search()}
+      fallback={
+        <>
+          <PageHeader title="No such search" back={{ href: to("/filters"), label: "Filters" }} />
+          <EmptyState icon="search" title="This search isn't in your filters" action={<a class="button" href={`${to("/filters")}#searches`}>Your searches</a>}>
+            It may have been removed, or was part of changes that were discarded.
+          </EmptyState>
+        </>
+      }
+    >
+      {props.children(() => search()!)}
+    </Show>
+  );
+}
+
+export function SearchPage() {
+  return <WithSearch>{(search) => <SearchOverview search={search} />}</WithSearch>;
+}
+
+function SearchOverview(props: { search: () => Search }) {
+  const rules = useRules();
+  const navigate = useNavigate();
+  const id = () => props.search().id;
+  const edit = (update: (s: Search) => Search) => rules.edit((p) => updateSearch(p, id(), update));
+  const saved = () => rules.saved().searches.some((s) => s.id === id());
+  const parts = () => {
+    const s = props.search();
+    const occupations = SEARCH_CONCEPT_KEYS.filter((k) => s[k].mode !== "off").map(
+      (k) => `${conceptRuleName(k)}: ${s[k].mode === "keepOnly" ? "keep only" : "drop"} ${s[k].concepts.length}`,
+    );
+    return {
+      occupations: occupations.length === 0 ? "Off" : occupations.join(" · "),
+      title: wordRuleText(s.title),
+      description: wordRuleText(s.description),
+    } as Record<SearchPart, string>;
+  };
+
+  const duplicate = () => {
+    const next = duplicateSearch(rules.current(), id());
+    if (next === rules.current()) {
+      say(`At most ${MAX_SEARCHES} searches.`, { error: true });
+      return;
+    }
+    rules.replace(next);
+    const copy = next.searches.at(-1)!;
+    say(`Added “${copy.name}”.`);
+    navigate(searchPath(copy.id));
+  };
+
+  const remove = () => {
+    const name = props.search().name;
+    rules.replace(removeSearch(rules.current(), id()));
+    say(`“${name}” removed, as an unsaved change.`);
+    navigate(`${to("/filters")}#searches`, { replace: true });
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={props.search().name || "Unnamed search"}
+        back={{ href: `${to("/filters")}#searches`, label: "Filters" }}
+        lead="One kind of job you're looking for. An ad fits this search when it passes all of its rules; it is kept when it fits any of your searches and passes the shared rules."
+      />
+      <Section>
+        <label class="field">
+          <span class="field-label">Name</span>
+          <span class="field-hint">Shown as a label on the ads this search keeps. At most {MAX_SEARCH_NAME} characters.</span>
+          <input
+            type="text"
+            maxlength={MAX_SEARCH_NAME}
+            value={props.search().name}
+            onInput={(e) => {
+              const name = e.currentTarget.value;
+              edit((s) => ({ ...s, name }));
+            }}
+          />
+        </label>
+      </Section>
+      <ul class="rule-list" aria-label={`Rules of ${props.search().name}`}>
+        <For each={SEARCH_PARTS}>
+          {(part) => (
+            <li>
+              <a class="rule-row" href={searchPath(id(), part.id)}>
+                <span class="rule-icon">
+                  <Icon name={part.icon} />
+                </span>
+                <span class="rule-text">
+                  <span class="rule-label">{part.label}</span>
+                  <span class={parts()[part.id] === "Off" ? "rule-summary off" : "rule-summary"}>{parts()[part.id]}</span>
+                </span>
+                <Icon name="chevronRight" class="rule-chevron" />
+              </a>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Problems />
+      <div class="actions">
+        <button type="button" class="button" disabled={rules.current().searches.length >= MAX_SEARCHES} onClick={duplicate}>
+          <Icon name="plus" size={16} />
+          Duplicate
+        </button>
+        <AlertDialog>
+          <AlertDialogTrigger class="button quiet danger">
+            <Icon name="close" size={16} />
+            Remove…
+          </AlertDialogTrigger>
+          <AlertDialogBackdrop class="dialog-backdrop" />
+          <AlertDialogContent class="dialog">
+            <AlertDialogTitle class="dialog-title">Remove “{props.search().name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {saved()
+                ? "Ads it keeps stop coming in once you preview and save; ads already kept stay where they are. You can discard the change until you save."
+                : "It hasn't been saved yet, so nothing else changes."}
+            </AlertDialogDescription>
+            <div class="dialog-actions">
+              <AlertDialogClose class="button">Cancel</AlertDialogClose>
+              <AlertDialogClose class="button primary" action={remove}>
+                Remove
+              </AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </>
+  );
+}
+
+/** The frame of one part of a search: back to the search, the title, and the next part. */
+function SearchPartPage(props: { search: () => Search; part: SearchPart; lead: string; children: JSX.Element }) {
+  const index = () => SEARCH_PARTS.findIndex((p) => p.id === props.part);
+  const next = () => SEARCH_PARTS[index() + 1];
+  const name = () => props.search().name || "Unnamed search";
+  return (
+    <>
+      <PageHeader title={SEARCH_PARTS[index()]!.label} lead={props.lead} back={{ href: searchPath(props.search().id), label: name() }} />
+      <p class="eyebrow">Search: {name()}</p>
+      <div class="stack">{props.children}</div>
+      <Problems />
+      <nav class="group-nav" aria-label="Parts of this search">
+        <a class="button quiet" href={searchPath(props.search().id)}>
+          <Icon name="arrowLeft" size={16} />
+          {name()}
+        </a>
+        <Show when={next()}>
+          {(n) => (
+            <a class="button quiet" href={searchPath(props.search().id, n().id)}>
+              {n().label}
+              <Icon name="chevronRight" size={16} />
+            </a>
+          )}
+        </Show>
+      </nav>
+    </>
+  );
+}
+
+export function SearchWordsPage(props: { field: "title" | "description" }) {
+  return (
+    <WithSearch>
+      {(search) => {
+        const rules = useRules();
+        const rule = () => search()[props.field];
+        const set = (key: "require" | "exclude", list: string[]) =>
+          rules.edit((p) => updateSearch(p, search().id, (s) => ({ ...s, [props.field]: { ...s[props.field], [key]: list } })));
+        return (
+          <SearchPartPage
+            search={search}
+            part={props.field}
+            lead={
+              props.field === "title"
+                ? "An ad fits this search only if its title has one of the first list and none of the second. Words match inside longer words and ignore capitals: “lärare” also matches Förskollärare. A word on both lists drops the ad."
+                : "The same, for the ad's full text, checked once its details arrive. Example: must contain “python” keeps only ads that mention Python. Other searches don't need the word."
+            }
+          >
+            <Section>
+              <LinesField label="Must contain one of" hint="An ad fits only if it has at least one of these." value={rule().require} onChange={(list) => set("require", list)} />
+              <LinesField label="Must not contain" hint="An ad with any of these doesn't fit." value={rule().exclude} onChange={(list) => set("exclude", list)} />
+            </Section>
+          </SearchPartPage>
+        );
+      }}
+    </WithSearch>
+  );
+}
+
+export function SearchOccupationsPage() {
+  return (
+    <WithSearch>
+      {(search) => {
+        const rules = useRules();
+        const observed = useObserved();
+        const set = (key: (typeof SEARCH_CONCEPT_KEYS)[number], update: (rule: ConceptRule) => ConceptRule) =>
+          rules.edit((p) => updateSearch(p, search().id, (s) => ({ ...s, [key]: update(s[key]) })));
+        return (
+          <SearchPartPage
+            search={search}
+            part="occupations"
+            lead="Keep only, or leave out, ads by occupation field and group, for example keep only Data/IT. “Keep only these” also leaves out ads that don't say. The choices are those seen in the last 30 days."
+          >
+            <Load rows={3}>
+              <For each={SEARCH_CONCEPT_KEYS}>
+                {(key) => (
+                  <ConceptRuleEditor
+                    name={conceptRuleName(key)}
+                    mode={search()[key].mode}
+                    chosen={search()[key].concepts}
+                    observed={observed()[key]}
+                    onMode={(mode) => set(key, (r) => ({ ...r, mode }))}
+                    onToggle={(concept, on) => set(key, (r) => toggleConcept(r, concept, on))}
+                  />
+                )}
+              </For>
+            </Load>
+          </SearchPartPage>
+        );
+      }}
+    </WithSearch>
+  );
+}
+
+/** Addresses from before searches: to the search's page when there is one search, else to the list of searches. */
+export function OldSearchPartPage(props: { part: SearchPart }) {
+  const rules = useRules();
+  const navigate = useNavigate();
+  onSettled(() => {
+    const searches = rules.current().searches;
+    navigate(searches.length === 1 ? searchPath(searches[0]!.id, props.part) : `${to("/filters")}#searches`, { replace: true });
+  });
+  return <p class="muted">Opening your searches…</p>;
 }
 
 const CONCEPT_MODES: { value: ConceptMode; label: string }[] = [
@@ -667,6 +960,7 @@ export function PreviewPage() {
   const fresh = () => preview()?.key === key();
   const canSave = () => problems().length === 0 && fresh() && (rules.dirty() || rules.version() === 0);
   const changed = () => changedGroups(rules.saved(), rules.current());
+  const searchChanges = () => changedSearches(rules.saved(), rules.current());
 
   const run = async () => {
     const snapshot = rules.current();
@@ -720,7 +1014,7 @@ export function PreviewPage() {
           </EmptyState>
         }
       >
-        <Show when={changed().size > 0}>
+        <Show when={changed().size > 0 || searchChanges().changed.size > 0 || searchChanges().removed > 0}>
           <Section title="What you changed">
             <ul class="rule-list compact">
               <For each={ruleSummaries(rules.current(), rules.loaded().regions).filter((s) => changed().has(s.id))}>
@@ -733,6 +1027,35 @@ export function PreviewPage() {
                       </span>
                       <Icon name="chevronRight" class="rule-chevron" />
                     </a>
+                  </li>
+                )}
+              </For>
+              <For each={rules.current().searches.filter((s) => searchChanges().changed.has(s.id))}>
+                {(s) => (
+                  <li>
+                    <a class="rule-row" href={searchPath(s.id)}>
+                      <span class="rule-text">
+                        <span class="rule-label">
+                          Search: {s.name || "Unnamed search"}
+                          <span class="badge accent">{rules.saved().searches.some((x) => x.id === s.id) ? "Changed" : "New"}</span>
+                        </span>
+                        <span class="rule-summary">{searchSummary(s)}</span>
+                      </span>
+                      <Icon name="chevronRight" class="rule-chevron" />
+                    </a>
+                  </li>
+                )}
+              </For>
+              <For each={rules.saved().searches.filter((s) => !rules.current().searches.some((x) => x.id === s.id))}>
+                {(s) => (
+                  <li class="rule-row">
+                    <span class="rule-text">
+                      <span class="rule-label">
+                        Search: {s.name}
+                        <span class="badge">Removed</span>
+                      </span>
+                      <span class="rule-summary">{searchSummary(s)}</span>
+                    </span>
                   </li>
                 )}
               </For>
@@ -791,18 +1114,45 @@ export function PreviewPage() {
   );
 }
 
+function n(value: number): string {
+  return value.toLocaleString("sv-SE");
+}
+
+/**
+ * The preview. The total is every ad of the period, each once, decided by the same rules a save and re-run use; ads
+ * kept only because a rule couldn't be checked yet (no details known) make it a range. Below it, what happens to the
+ * ads already in the pipeline.
+ */
 function PreviewView(props: { p: Preview; stale: boolean }) {
-  const summary = () =>
+  const t = () => props.p.total;
+  const sure = () => t().kept - t().unsure;
+  const keptText = () => (t().unsure > 0 ? `${n(sure())}–${n(t().kept)}` : n(t().kept));
+  const pipeline = () =>
     [
       ["Ads in the pipeline then", props.p.evaluated],
       ["Would be kept", props.p.kept],
       ["Would be dropped", props.p.dropped],
-      ["Reposts", props.p.duplicates],
       ["Would change if re-run", props.p.wouldChange],
       ["Already rated or acted on (not changed)", props.p.alreadyHandled],
       ["Still fetching details", props.p.awaitingDetails],
-      ["Would be added by a re-run", props.p.notYetCandidates],
     ] as const;
+  const droppedSamples = () => {
+    const seen = new Set<string>();
+    return [...props.p.droppedSamples, ...props.p.earlier.droppedSamples].filter((x) => !seen.has(x.id) && seen.add(x.id)).slice(0, 10);
+  };
+  const notes = () => {
+    const lines: string[] = [];
+    if (t().factsUnknown > 0)
+      lines.push(
+        `Occupation and employment are not known yet for ${n(t().factsUnknown)} ${t().factsUnknown === 1 ? "ad" : "ads"}: rules on them are skipped there, and the server learns them at its next full read of Platsbanken.`,
+      );
+    if (t().textUnknown > 0)
+      lines.push(
+        `The full text of ${n(t().textUnknown)} ${t().textUnknown === 1 ? "ad" : "ads"} isn't fetched yet: description words are checked once a re-run fetches it.`,
+      );
+    if (t().unsure > 0) lines.push(`So ${n(t().unsure)} of the kept ${t().unsure === 1 ? "ad passes" : "ads pass"} only for now, and could still be dropped.`);
+    return lines;
+  };
 
   return (
     <div class={props.stale ? "preview stale" : "preview"}>
@@ -811,31 +1161,41 @@ function PreviewView(props: { p: Preview; stale: boolean }) {
       </Show>
       <div class="stat-row">
         <div class="stat">
-          <span class="stat-value">{props.p.kept.toLocaleString("sv-SE")}</span>
-          <span class="stat-label">kept</span>
+          <span class="stat-value">{keptText()}</span>
+          <span class="stat-label">would be kept</span>
         </div>
         <div class="stat">
-          <span class="stat-value">{props.p.dropped.toLocaleString("sv-SE")}</span>
+          <span class="stat-value">{n(t().dropped)}</span>
           <span class="stat-label">dropped</span>
         </div>
         <div class="stat">
-          <span class="stat-value">{props.p.evaluated.toLocaleString("sv-SE")}</span>
-          <span class="stat-label">in the last {props.p.days} days</span>
+          <span class="stat-value">{n(t().ads)}</span>
+          <span class="stat-label">ads in the last {props.p.days} days</span>
         </div>
       </div>
-      <Facts rows={summary().map(([k, v]) => [k, v.toLocaleString("sv-SE")] as const)} />
-      <Counts title="Dropped by rule" counts={props.p.perRule} />
-      <Samples title="Examples kept" samples={props.p.keptSamples} />
-      <Samples title="Examples dropped" samples={props.p.droppedSamples} />
-      <Show when={props.p.earlier.ads > 0}>
-        <h3>Earlier ads not in the pipeline: {props.p.earlier.ads}</h3>
-        <p class="muted small">
-          An estimate on title, place, hours and employer name only: occupation, employment, licence, experience, description and repost rules need details,
-          which a re-run fetches.
-        </p>
-        <Facts rows={[["Would be kept", String(props.p.earlier.kept)]]} />
-        <Counts title="Dropped" counts={props.p.earlier.perRule} />
-        <Samples title="Examples dropped" samples={props.p.earlier.droppedSamples} />
+      <p class="muted small">
+        Every ad of the period counted once, with every rule, as a save and re-run would decide it.
+        <Show when={t().duplicates > 0}> {n(t().duplicates)} more would be marked as reposts.</Show>
+      </p>
+      <Show when={notes().length > 0}>
+        <Callout tone="info" title="Not everything is known yet">
+          <ul class="plain-list">
+            <For each={notes()}>{(line) => <li>{line}</li>}</For>
+          </ul>
+        </Callout>
+      </Show>
+      <Show when={t().perSearch.length > 0}>
+        <h3>Kept by each search</h3>
+        <p class="muted small">An ad that fits several searches counts under each, so these can add up to more than the total.</p>
+        <Facts rows={t().perSearch.map((s) => [s.name, n(s.kept)] as const)} />
+      </Show>
+      <Counts title="Dropped by rule" counts={t().perRule} />
+      <Samples title="Examples kept" samples={t().keptSamples} />
+      <Samples title="Examples dropped" samples={droppedSamples()} />
+      <Show when={props.p.evaluated > 0}>
+        <h3>Ads already in the pipeline</h3>
+        <p class="muted small">What saving and re-running would do to ads already decided. Ads you rated or acted on stay where they are.</p>
+        <Facts rows={pipeline().map(([k, v]) => [k, n(v)] as const)} />
       </Show>
     </div>
   );

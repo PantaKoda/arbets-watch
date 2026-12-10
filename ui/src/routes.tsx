@@ -1,8 +1,8 @@
 // Every screen's address. Paths here are under the base /app; links in the app write the full /app/... address.
 import { createRouter, defineRoutes, type RouterHistory } from "@solidjs/router";
 import {
-  EmployersPage, FilePage, FiltersLayout, FiltersOverview, HoursPage, OccupationsPage, PlacesPage, PreviewPage, RepostsPage, RequirementsPage, RerunPage,
-  WordsPage,
+  EmployersPage, EmploymentPage, FilePage, FiltersLayout, FiltersOverview, HoursPage, OldSearchPartPage, PlacesPage, PreviewPage, RepostsPage,
+  RequirementsPage, RerunPage, SearchOccupationsPage, SearchPage, SearchWordsPage,
 } from "./Filters";
 import { HelpPage } from "./Help";
 import { TemplatesPage } from "./TemplatesPage";
@@ -33,12 +33,18 @@ export const routes = defineRoutes([
       { path: "/templates", component: TemplatesPage },
       { path: "/places", component: PlacesPage },
       { path: "/hours", component: HoursPage },
-      { path: "/title", component: () => <WordsPage field="title" /> },
-      { path: "/description", component: () => <WordsPage field="description" /> },
+      { path: "/employment", component: EmploymentPage },
       { path: "/employers", component: EmployersPage },
       { path: "/requirements", component: RequirementsPage },
-      { path: "/occupations", component: OccupationsPage },
       { path: "/reposts", component: RepostsPage },
+      { path: "/searches/:id", component: SearchPage },
+      { path: "/searches/:id/occupations", component: SearchOccupationsPage },
+      { path: "/searches/:id/title", component: () => <SearchWordsPage field="title" /> },
+      { path: "/searches/:id/description", component: () => <SearchWordsPage field="description" /> },
+      // Addresses from before searches.
+      { path: "/title", component: () => <OldSearchPartPage part="title" /> },
+      { path: "/description", component: () => <OldSearchPartPage part="description" /> },
+      { path: "/occupations", component: () => <OldSearchPartPage part="occupations" /> },
       { path: "/preview", component: PreviewPage },
       { path: "/rerun", component: RerunPage },
       { path: "/file", component: FilePage },

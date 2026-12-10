@@ -63,9 +63,12 @@ test("the guide has its own address, in the menu and the footer, with every sect
   const text = document.querySelector("main")!.textContent!.toLowerCase();
   for (const word of ["pipeline", "lease", "triage", "candidate", "worker"]) expect(text, word).not.toContain(word);
 
-  // Every filter group it describes links to that group's page.
-  const groups = [...document.querySelectorAll<HTMLAnchorElement>(".help-group-name")].map((a) => a.getAttribute("href"));
-  expect(groups).toEqual(
-    ["places", "hours", "title", "description", "employers", "requirements", "occupations", "reposts"].map((p) => `/app/filters/${p}`),
-  );
+  // Every shared rule it describes links to that rule's page; the rules each search has, to the searches.
+  const links = (label: string) => [...document.querySelectorAll<HTMLAnchorElement>(`[aria-label="${label}"] .help-group-name`)].map((a) => a.getAttribute("href"));
+  expect(links("Shared rules")).toEqual(["places", "hours", "employment", "employers", "requirements", "reposts"].map((p) => `/app/filters/${p}`));
+  expect(links("The rules of a search")).toEqual(Array(3).fill("/app/filters#searches"));
+  const filters = document.getElementById("filters")!.textContent!;
+  expect(filters).toContain("fits any one of your searches");
+  expect(filters).toContain("a warehouse ad doesn't have to mention Python");
+  expect(document.getElementById("combine")!.textContent).toContain("another search can still keep it");
 });

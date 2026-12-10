@@ -1,8 +1,9 @@
-// Example filter sets (templates.json): starting points to try and adapt, not advice. A template is a rules file without
-// places and working hours; it sets occupations and words, and everything else stays as the person has it.
+// Example job searches (templates.json): starting points to try and adapt, not advice. A template is one search:
+// occupations and words, without places, working hours or other shared rules. Adding templates adds them as searches,
+// each its own, next to the ones the person already has.
 import data from "./templates.json";
-import { CONCEPT_RULE_KEYS, conceptRuleName, normalizeProfile } from "./logic";
-import type { ConceptRule, Profile } from "./types";
+import { MAX_SEARCHES, SEARCH_CONCEPT_KEYS, addSearch, conceptRuleName, normalizeSearch } from "./logic";
+import type { ConceptRule, Profile, Search } from "./types";
 
 export interface FilterTemplate {
   id: string;
@@ -12,8 +13,8 @@ export interface FilterTemplate {
   keeps: string;
   /** What it deliberately leaves out. */
   leavesOut: string;
-  /** Its rules as a full profile; the places and working hours in it are defaults and never used. */
-  rules: Profile;
+  /** The search it adds, named after the template. */
+  search: Search;
 }
 
 export const TEMPLATE_GROUPS: readonly { id: string; label: string }[] = data.groups;
@@ -24,59 +25,29 @@ export const TEMPLATES: readonly FilterTemplate[] = data.templates.map((t) => ({
   name: t.name,
   keeps: t.keeps,
   leavesOut: t.leavesOut,
-  rules: normalizeProfile(t.rules),
+  search: normalizeSearch(t.search, t.id, t.name),
 }));
-
-export type TemplateMode = "replace" | "add";
 
 const active = (rule: ConceptRule) => rule.mode !== "off" && rule.concepts.length > 0;
 
-/** Whether loading a template would touch rules the person already has: then they choose to replace or add. */
-export function hasOwnWordOrOccupationRules(p: Profile): boolean {
-  return active(p.occupationFields) || active(p.occupationGroups) || [p.title, p.description].some((w) => w.require.length > 0 || w.exclude.length > 0);
-}
-
-function unionWords(a: readonly string[], b: readonly string[]): string[] {
-  const seen = new Set(a.map((w) => w.toLocaleLowerCase("sv")));
-  return [...a, ...b.filter((w) => !seen.has(w.toLocaleLowerCase("sv")))];
-}
-
-function unionConcepts(mine: ConceptRule, theirs: ConceptRule): ConceptRule {
-  if (!active(theirs)) return mine;
-  if (!active(mine) || mine.mode !== theirs.mode) return theirs;
-  const ids = new Set(mine.concepts.map((c) => c.id));
-  return { mode: mine.mode, concepts: [...mine.concepts, ...theirs.concepts.filter((c) => !ids.has(c.id))] };
-}
-
 /**
- * The person's rules with a template loaded. Replace: the template's occupation fields and groups and its words take
- * the place of theirs. Add: the lists are combined (for an occupation rule in the other mode, the template's is used).
- * Either way places, working hours, employers, requirements and reposts stay as they were, and so do employment type
- * and duration unless the template sets them.
+ * The person's rules with these templates added, each as a search of its own (a name already taken gets a number).
+ * Shared rules and the searches they have stay as they are. Templates past the limit of searches are not added.
  */
-export function applyTemplate(current: Profile, template: FilterTemplate, mode: TemplateMode): Profile {
-  const t = template.rules;
-  if (mode === "replace") {
-    return {
-      ...current,
-      occupationFields: t.occupationFields,
-      occupationGroups: t.occupationGroups,
-      employmentTypes: active(t.employmentTypes) ? t.employmentTypes : current.employmentTypes,
-      durations: active(t.durations) ? t.durations : current.durations,
-      title: t.title,
-      description: t.description,
-    };
+export function addTemplates(current: Profile, templates: readonly FilterTemplate[]): { profile: Profile; added: number } {
+  let profile = current;
+  let added = 0;
+  for (const t of templates) {
+    if (profile.searches.length >= MAX_SEARCHES) break;
+    profile = addSearch(profile, structuredClone(t.search));
+    added += 1;
   }
-  const next: Profile = {
-    ...current,
-    title: { require: unionWords(current.title.require, t.title.require), exclude: unionWords(current.title.exclude, t.title.exclude) },
-    description: {
-      require: unionWords(current.description.require, t.description.require),
-      exclude: unionWords(current.description.exclude, t.description.exclude),
-    },
-  };
-  for (const key of CONCEPT_RULE_KEYS) next[key] = unionConcepts(current[key], t[key]);
-  return next;
+  return { profile, added };
+}
+
+/** A template tried on its own: the person's shared rules with this one search, for Try it. */
+export function tryTemplate(current: Profile, template: FilterTemplate): Profile {
+  return { ...current, searches: [structuredClone(template.search)] };
 }
 
 function list(items: readonly string[], max = 5): string {
@@ -84,11 +55,11 @@ function list(items: readonly string[], max = 5): string {
   return items.length > max ? `${shown.join(", ")} and ${items.length - max} more` : shown.join(", ");
 }
 
-/** A template's rules in short lines, for its card. */
+/** A search's rules in short lines, for a template card. */
 export function templateSummary(template: FilterTemplate): string[] {
-  const t = template.rules;
+  const t = template.search;
   const lines: string[] = [];
-  for (const key of CONCEPT_RULE_KEYS) {
+  for (const key of SEARCH_CONCEPT_KEYS) {
     const rule = t[key];
     if (!active(rule)) continue;
     const names = rule.concepts.map((c) => c.label);

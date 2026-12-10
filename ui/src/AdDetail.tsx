@@ -11,7 +11,7 @@ import {
 } from "./logic";
 import { Facts, Load } from "./Page";
 import { act, epoch, now, say } from "./state";
-import type { CandidateDetail, DecisionRecord } from "./types";
+import type { CandidateDetail, DecisionRecord, SearchMatch } from "./types";
 
 export function AdDetail(props: { id: string; fromCheck?: boolean; back: { href: string; label: string } }) {
   const detail = createMemo(async () => {
@@ -111,6 +111,11 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
         </p>
         <Show when={item().corrected}>
           <p class="muted small">You kept this although the rule “{item().decisionRuleName ?? ""}” dropped it.</p>
+        </Show>
+        <Show when={(item().matchedSearches ?? []).length > 0}>
+          <p class="badges" aria-label="Kept by your searches">
+            <SearchBadges matched={item().matchedSearches} />
+          </p>
         </Show>
         <Show when={item().rating}>
           <p>
@@ -398,5 +403,19 @@ function Job(props: { d: CandidateDetail }) {
         </Show>
       </section>
     </>
+  );
+}
+
+/** The searches an ad was kept by, as labels. */
+export function SearchBadges(props: { matched: SearchMatch[] | undefined }) {
+  return (
+    <For each={props.matched ?? []}>
+      {(s) => (
+        <span class="badge accent search-badge" title={`Kept by your search “${s.name}”`}>
+          <Icon name="search" size={12} />
+          <span class="search-badge-name">{s.name}</span>
+        </span>
+      )}
+    </For>
   );
 }

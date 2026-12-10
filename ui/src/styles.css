@@ -2758,3 +2758,51 @@ html {
     transition: none;
   }
 }
+
+/* ---- Searches -------------------------------------------------------------------------------------------------- */
+
+.list-heading {
+  font-size: var(--text-lg);
+  margin: var(--space-6) 0 var(--space-1);
+}
+
+.search-badge {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.search-badge-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-filter {
+  margin-bottom: var(--space-3);
+}
+
+.search-filter select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.template-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.template-head > h3 {
+  font-size: var(--text-md);
+  margin: 0;
+}
+
+.template-pick {
+  flex: none;
+  font-size: var(--text-sm);
+}
+
+.template-card[data-picked] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm);
+}

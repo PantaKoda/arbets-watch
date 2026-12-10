@@ -1,28 +1,51 @@
-// Filters → Templates: example rules for common jobs. Using one loads it into the draft as unsaved changes, so the
-// usual Preview → Save applies; "Try it" previews it with the person's places and hours without loading it.
+// Filters → Templates: example job searches. Tick one or several and add them together: each becomes a search of its
+// own beside the person's others, loaded into the draft as unsaved changes, so the usual Preview → Save applies.
+// "Try it" previews one template as the only search, with the person's shared rules, without loading anything.
 import { useNavigate } from "@solidjs/router";
-import {
-  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger,
-} from "@ui-sdk/solid/alert-dialog";
 import { For, Show, createSignal } from "solid-js";
 import { api } from "./api";
 import { helpHref } from "./Help";
 import { Icon } from "./Icon";
-import { profileProblems } from "./logic";
+import { MAX_SEARCHES, profileProblems } from "./logic";
 import { to } from "./nav";
 import { Callout, PageHeader } from "./Page";
-import { previewDays, setPreview, useRules } from "./rules";
+import { previewDays, setPreview, setTemplatesChosen, templatesChosen, useRules } from "./rules";
 import { failed, say } from "./state";
-import { TEMPLATES, TEMPLATE_GROUPS, applyTemplate, hasOwnWordOrOccupationRules, templateSummary, type FilterTemplate, type TemplateMode } from "./templates";
+import { TEMPLATES, TEMPLATE_GROUPS, addTemplates, templateSummary, tryTemplate, type FilterTemplate } from "./templates";
 import type { Preview } from "./types";
 
 export function TemplatesPage() {
+  const rules = useRules();
+  const navigate = useNavigate();
+  const chosen = () => TEMPLATES.filter((t) => templatesChosen().has(t.id));
+  const room = () => MAX_SEARCHES - rules.current().searches.length;
+
+  const add = () => {
+    const picked = chosen();
+    if (picked.length === 0) return;
+    const { profile, added } = addTemplates(rules.current(), picked);
+    if (added === 0) {
+      say(`You already have ${MAX_SEARCHES} searches, the most there can be. Remove one first.`, { error: true });
+      return;
+    }
+    rules.replace(profile);
+    setPreview(undefined);
+    setTemplatesChosen(new Set<string>());
+    const names = picked.slice(0, added).map((t) => `“${t.name}”`).join(", ");
+    const skipped = picked.length - added;
+    say(
+      `${added === 1 ? `${names} added as a search` : `${names} added as ${added} searches`}, as unsaved changes. Preview, adjust and save to use them.` +
+        (skipped > 0 ? ` ${skipped} not added: at most ${MAX_SEARCHES} searches.` : ""),
+    );
+    navigate(to("/filters/preview"));
+  };
+
   return (
     <>
       <PageHeader
         title="Templates"
         back={{ href: to("/filters"), label: "Filters" }}
-        lead="Example rules for common jobs. Use one as a starting point and adapt it: they are examples, not finished filters."
+        lead="Example job searches. Tick the ones you want, for different kinds of job if you like, and add them together; then adapt them. They are examples, not finished filters."
         actions={
           <a class="button small quiet" href={helpHref("change")}>
             <Icon name="help" size={16} />
@@ -31,8 +54,9 @@ export function TemplatesPage() {
         }
       />
       <Callout tone="info" title="What a template changes">
-        A template sets occupations and title or text words. It never changes your places, working hours, employers, requirements or reposts. Using
-        one loads it as unsaved changes: preview it, adjust it, and save it as usual. Each card says what the template leaves out.
+        Each template you add becomes a search of its own, next to the searches you already have: an ad is kept when it passes your shared rules and any
+        one search. A template never changes your places, working hours, employers, requirements or reposts, which apply to every search. Adding loads them
+        as unsaved changes: preview, adjust and save as usual. Each card says what the template leaves out.
       </Callout>
       <For each={TEMPLATE_GROUPS}>
         {(group) => (
@@ -44,29 +68,52 @@ export function TemplatesPage() {
           </section>
         )}
       </For>
+      <Show when={chosen().length > 0}>
+        <div class="unsaved-bar choose-bar" role="region" aria-label="Chosen templates">
+          <div class="container unsaved-inner">
+            <p>
+              <strong>{chosen().length === 1 ? "1 template chosen" : `${chosen().length} templates chosen`}</strong>
+              <span class="muted">
+                {" "}
+                · {chosen().length > room() ? `Room for ${Math.max(room(), 0)} more searches (at most ${MAX_SEARCHES}).` : "Each is added as its own search."}
+              </span>
+            </p>
+            <div class="actions">
+              <button type="button" class="button quiet" onClick={() => setTemplatesChosen(new Set<string>())}>
+                Clear
+              </button>
+              <button type="button" class="button primary" onClick={add}>
+                <Icon name="plus" size={16} />
+                {chosen().length === 1 ? "Add as a search" : `Add ${chosen().length} as searches`}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Show>
     </>
   );
 }
 
 function TemplateCard(props: { template: FilterTemplate }) {
   const rules = useRules();
-  const navigate = useNavigate();
   const [trial, setTrial] = createSignal<{ days: number; result: Preview } | undefined>();
   const [trying, setTrying] = createSignal(false);
   const headingId = () => `template-${props.template.id}`;
-  const asked = () => hasOwnWordOrOccupationRules(rules.current());
+  const picked = () => templatesChosen().has(props.template.id);
+  const have = () => rules.current().searches.some((s) => s.name.toLocaleLowerCase("sv-SE") === props.template.search.name.toLocaleLowerCase("sv-SE"));
 
-  const use = (mode: TemplateMode) => {
-    rules.replace(applyTemplate(rules.current(), props.template, mode));
-    setPreview(undefined);
-    say(`“${props.template.name}” loaded as unsaved changes. Preview, adjust and save to use it.`);
-    navigate(to("/filters/preview"));
-  };
+  const pick = (on: boolean) =>
+    setTemplatesChosen((s) => {
+      const next = new Set(s);
+      if (on) next.add(props.template.id);
+      else next.delete(props.template.id);
+      return next;
+    });
 
   const tryIt = async () => {
-    const profile = applyTemplate(rules.current(), props.template, "replace");
+    const profile = tryTemplate(rules.current(), props.template);
     if (profileProblems(profile).length > 0) {
-      say("Choose places and working hours first: a template is tried with yours.", { error: true });
+      say("Fix your shared rules first (places, working hours): a template is tried with them.", { error: true });
       return;
     }
     setTrying(true);
@@ -81,8 +128,14 @@ function TemplateCard(props: { template: FilterTemplate }) {
   };
 
   return (
-    <li class="template-card" aria-labelledby={headingId()}>
-      <h3 id={headingId()}>{props.template.name}</h3>
+    <li class="template-card" aria-labelledby={headingId()} data-picked={picked() ? "" : undefined}>
+      <div class="template-head">
+        <h3 id={headingId()}>{props.template.name}</h3>
+        <label class="check template-pick">
+          <input type="checkbox" checked={picked()} onChange={(e) => pick(e.currentTarget.checked)} aria-describedby={headingId()} />
+          <span>Choose</span>
+        </label>
+      </div>
       <p>{props.template.keeps}</p>
       <ul class="template-rules" aria-label="Its rules">
         <For each={templateSummary(props.template)}>{(line) => <li>{line}</li>}</For>
@@ -90,60 +143,35 @@ function TemplateCard(props: { template: FilterTemplate }) {
       <p class="muted small">
         <strong>Leaves out:</strong> {props.template.leavesOut}
       </p>
-      <Show when={trial()}>
-        {(t) => (
-          <p class="template-trial" role="status">
-            <Show
-              when={t().result.evaluated > 0}
-              fallback={
-                <>
-                  There are no ads from the last {t().days} days to try it on yet. Ads are brought in once filters are saved; a re-run brings in earlier
-                  ones.
-                </>
-              }
-            >
-              With your places and hours it would keep <strong>{t().result.kept}</strong> of the {t().result.evaluated} ads of the last {t().days}{" "}
-              days.
-            </Show>
-            <Show when={t().result.awaitingDetails > 0}> {t().result.awaitingDetails} more are still waiting for their details.</Show>
-          </p>
-        )}
+      <Show when={have()}>
+        <p class="muted small">You have a search with this name; adding it again adds a numbered copy.</p>
       </Show>
+      <Show when={trial()}>{(t) => <TrialLine days={t().days} result={t().result} />}</Show>
       <div class="actions">
-        <Show
-          when={asked()}
-          fallback={
-            <button type="button" class="button primary small" onClick={() => use("replace")}>
-              Use this template
-            </button>
-          }
-        >
-          <AlertDialog>
-            <AlertDialogTrigger class="button primary small">Use this template…</AlertDialogTrigger>
-            <AlertDialogBackdrop class="dialog-backdrop" />
-            <AlertDialogContent class="dialog">
-              <AlertDialogTitle class="dialog-title">You already have word or occupation rules</AlertDialogTitle>
-              <AlertDialogDescription>
-                Replace them with “{props.template.name}”, or add its occupations and words to yours? Places, hours and your other rules stay as they
-                are either way.
-              </AlertDialogDescription>
-              <div class="dialog-actions">
-                <AlertDialogClose class="button">Cancel</AlertDialogClose>
-                <AlertDialogClose class="button" action={() => use("add")}>
-                  Add to them
-                </AlertDialogClose>
-                <AlertDialogClose class="button primary" action={() => use("replace")}>
-                  Replace them
-                </AlertDialogClose>
-              </div>
-            </AlertDialogContent>
-          </AlertDialog>
-        </Show>
         <button type="button" class="button small quiet" disabled={trying()} onClick={tryIt}>
           <Icon name="eye" size={16} />
           {trying() ? "Trying…" : "Try it"}
         </button>
       </div>
     </li>
+  );
+}
+
+/** What Try it found: this one search with the person's shared rules, over every ad of the period. */
+function TrialLine(props: { days: number; result: Preview }) {
+  const total = () => props.result.total;
+  const sure = () => total().kept - total().unsure;
+  return (
+    <p class="template-trial" role="status">
+      <Show
+        when={total().ads > 0}
+        fallback={<>There are no ads from the last {props.days} days to try it on yet. Ads come in as the server follows Platsbanken.</>}
+      >
+        On its own, with your shared rules, it would keep{" "}
+        <strong>{total().unsure > 0 ? `${sure()} to ${total().kept}` : total().kept}</strong> of the {total().ads.toLocaleString("sv-SE")} ads of the
+        last {props.days} days.
+        <Show when={total().unsure > 0}> The range is there because some ads' details aren't known yet.</Show>
+      </Show>
+    </p>
   );
 }

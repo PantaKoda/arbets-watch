@@ -35,6 +35,8 @@ export interface CandidateItem {
   stateUtc: string;
   redoNote?: string;
   checkLabel?: string;
+  /** The searches this ad passed when it was decided (all of them). */
+  matchedSearches?: SearchMatch[];
 }
 
 export interface CandidatePage {
@@ -225,7 +227,30 @@ export interface ConceptRule {
   concepts: Concept[];
 }
 
-export type ConceptRuleKey = "occupationFields" | "occupationGroups" | "employmentTypes" | "durations";
+/** The concept rules shared by every search (kind of employment) and those each search has (kind of job). */
+export type SharedConceptKey = "employmentTypes" | "durations";
+export type SearchConceptKey = "occupationFields" | "occupationGroups";
+export type ConceptRuleKey = SharedConceptKey | SearchConceptKey;
+
+export interface KeywordRule {
+  require: string[];
+  exclude: string[];
+}
+
+/** One job search: what kind of job, by occupation and words. An ad is kept when it passes the shared rules and any search. */
+export interface Search {
+  id: string;
+  name: string;
+  occupationFields: ConceptRule;
+  occupationGroups: ConceptRule;
+  title: KeywordRule;
+  description: KeywordRule;
+}
+
+export interface SearchMatch {
+  id: string;
+  name: string;
+}
 
 export interface Places {
   allSweden: boolean;
@@ -234,19 +259,16 @@ export interface Places {
 }
 
 export interface Profile {
-  schema: 1;
+  schema: 2;
   places: Places;
   worktime: string[];
-  occupationFields: ConceptRule;
-  occupationGroups: ConceptRule;
-  title: { require: string[]; exclude: string[] };
-  description: { require: string[]; exclude: string[] };
   excludeEmployers: string[];
   dropIfDrivingLicenceRequired: boolean;
   dropIfExperienceRequired: boolean;
   employmentTypes: ConceptRule;
   durations: ConceptRule;
   repost: { enabled: boolean; days: number };
+  searches: Search[];
 }
 
 export interface ProfileAnswer {
@@ -290,4 +312,17 @@ export interface Preview {
   keptSamples: PreviewSample[];
   droppedSamples: PreviewSample[];
   earlier: { ads: number; kept: number; perRule: RuleCount[]; droppedSamples: PreviewSample[] };
+  /** Every ad of the period, each once: what saving and re-running keeps. `unsure` of the kept pass only on rules not checked yet. */
+  total: {
+    ads: number;
+    kept: number;
+    unsure: number;
+    dropped: number;
+    duplicates: number;
+    perRule: RuleCount[];
+    perSearch: { id: string; name: string; kept: number }[];
+    factsUnknown: number;
+    textUnknown: number;
+    keptSamples: PreviewSample[];
+  };
 }

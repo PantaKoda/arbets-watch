@@ -4,10 +4,10 @@ import { flush } from "solid-js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import taxonomy from "../scripts/occupation-taxonomy.json";
 import data from "./templates.json";
-import { CONCEPT_RULE_KEYS, MAX_KEYWORD, MAX_LIST_ITEMS, emptyProfile, isConceptId, normalizeProfile, profileProblems } from "./logic";
+import { MAX_KEYWORD, MAX_LIST_ITEMS, MAX_SEARCHES, SEARCH_CONCEPT_KEYS, addSearch, emptyProfile, emptySearch, isConceptId, normalizeProfile, profileProblems } from "./logic";
 import { allLinks } from "./nav";
 import { App } from "./routes";
-import { TEMPLATES, TEMPLATE_GROUPS, applyTemplate, hasOwnWordOrOccupationRules, templateSummary } from "./templates";
+import { TEMPLATES, TEMPLATE_GROUPS, addTemplates, templateSummary, tryTemplate } from "./templates";
 import type { Preview, Profile, Status } from "./types";
 
 afterEach(() => {
@@ -36,48 +36,48 @@ describe("the template data", () => {
     }
   });
 
-  test("never sets places or working hours", () => {
+  test("is one search each: occupations and words only, never places, hours or other shared rules", () => {
     for (const t of data.templates) {
-      expect(Object.keys(t.rules), t.id).not.toContain("places");
-      expect(Object.keys(t.rules), t.id).not.toContain("worktime");
+      expect(Object.keys(t.search).every((k) => ["occupationFields", "occupationGroups", "title", "description"].includes(k)), t.id).toBe(true);
     }
   });
 
   test("names only real occupations, each with its label in the taxonomy snapshot of the same version", () => {
     expect(data.taxonomyVersion).toBe(taxonomy.taxonomyVersion);
     for (const t of TEMPLATES) {
-      for (const key of CONCEPT_RULE_KEYS) {
-        for (const c of t.rules[key].concepts) {
+      for (const key of SEARCH_CONCEPT_KEYS) {
+        for (const c of t.search[key].concepts) {
           expect(isConceptId(c.id), `${t.id} ${c.id}`).toBe(true);
           expect(known.get(c.id), `${t.id} ${c.id}`).toBe(c.label);
         }
       }
       // Each narrows by occupation group; words only refine.
-      expect(t.rules.occupationGroups.mode, t.id).toBe("keepOnly");
-      expect(t.rules.occupationGroups.concepts.length, t.id).toBeGreaterThan(0);
+      expect(t.search.occupationGroups.mode, t.id).toBe("keepOnly");
+      expect(t.search.occupationGroups.concepts.length, t.id).toBeGreaterThan(0);
     }
   });
 
-  test("passes the same checks as an imported rules file once places and hours are added, losing nothing on the way", () => {
+  test("passes the same checks as an imported rules file, as a search, losing nothing on the way", () => {
     for (const raw of data.templates) {
-      const withPlaces = normalizeProfile({ ...raw.rules, places: { allSweden: true }, worktime: ["full", "part", "none"] });
-      expect(profileProblems(withPlaces), raw.id).toEqual([]);
-      expect(withPlaces.occupationGroups.concepts.length, raw.id).toBe(raw.rules.occupationGroups.concepts.length);
-      const words = [...withPlaces.title.require, ...withPlaces.title.exclude, ...withPlaces.description.require, ...withPlaces.description.exclude];
-      const rawWords = [raw.rules.title, raw.rules.description].flatMap((w) => (w ? [...w.require, ...w.exclude] : []));
+      const profile = normalizeProfile({ schema: 2, places: { allSweden: true }, worktime: ["full", "part", "none"], searches: [{ id: raw.id, name: raw.name, ...raw.search }] });
+      expect(profileProblems(profile), raw.id).toEqual([]);
+      const search = profile.searches[0]!;
+      expect(search.occupationGroups.concepts.length, raw.id).toBe(raw.search.occupationGroups.concepts.length);
+      const words = [...search.title.require, ...search.title.exclude, ...search.description.require, ...search.description.exclude];
+      const rawWords = [raw.search.title, raw.search.description].flatMap((w) => (w ? [...w.require, ...w.exclude] : []));
       expect(words, raw.id).toEqual(rawWords);
       for (const w of words) {
         expect(w, raw.id).toBe(w.trim().toLocaleLowerCase("sv"));
         expect(w.length, raw.id).toBeLessThanOrEqual(MAX_KEYWORD);
       }
-      for (const list of [withPlaces.title.require, withPlaces.title.exclude, withPlaces.description.require]) {
+      for (const list of [search.title.require, search.title.exclude, search.description.require]) {
         expect(list.length, raw.id).toBeLessThanOrEqual(MAX_LIST_ITEMS);
       }
     }
   });
 
   test("avoids words that hide inside unrelated words", () => {
-    const words = TEMPLATES.flatMap((t) => [...t.rules.title.require, ...t.rules.description.require]);
+    const words = TEMPLATES.flatMap((t) => [...t.search.title.require, ...t.search.description.require]);
     // “java” would also match JavaScript, a bare “nät” näthandel, a bare “lager” lagerchef, “städ” is better as an occupation.
     for (const trap of ["java", "nät", "lager", "städ", "data", "ai", "it"]) expect(words, trap).not.toContain(trap);
   });
@@ -93,7 +93,7 @@ describe("the template data", () => {
   });
 });
 
-describe("loading a template", () => {
+describe("adding templates", () => {
   const mine = (): Profile => ({
     ...emptyProfile(),
     places: { allSweden: false, regions: ["r-ha"], municipalities: [] },
@@ -101,39 +101,44 @@ describe("loading a template", () => {
     excludeEmployers: ["Bemanning AB"],
     dropIfDrivingLicenceRequired: true,
     employmentTypes: { mode: "exclude", concepts: [{ id: "abcd_efg_hij", label: "Behovsanställning" }] },
-    title: { require: ["utvecklare"], exclude: ["senior"] },
-    occupationGroups: { mode: "keepOnly", concepts: [{ id: "UXKZ_3zZ_ipB", label: "Systemanalytiker och IT-arkitekter m.fl." }] },
+    searches: [{ ...emptySearch("my-search", "My search"), title: { require: ["utvecklare"], exclude: ["senior"] } }],
   });
   const python = TEMPLATES.find((t) => t.id === "python")!;
+  const warehouse = TEMPLATES.find((t) => t.id === "warehouse")!;
 
-  test("replace swaps occupations and words, and keeps places, hours, employers, requirements and employment types", () => {
-    const next = applyTemplate(mine(), python, "replace");
-    expect(next.occupationGroups).toEqual(python.rules.occupationGroups);
-    expect(next.title).toEqual({ require: [], exclude: [] });
-    expect(next.description.require).toEqual(["python"]);
-    const { places, worktime, excludeEmployers, dropIfDrivingLicenceRequired, employmentTypes, repost } = mine();
-    expect(next).toMatchObject({ places, worktime, excludeEmployers, dropIfDrivingLicenceRequired, employmentTypes, repost });
+  test("each template becomes a search of its own beside the person's, and the shared rules stay as they were", () => {
+    const { profile, added } = addTemplates(mine(), [python, warehouse]);
+    expect(added).toBe(2);
+    expect(profile.searches.map((s) => [s.id, s.name])).toEqual([
+      ["my-search", "My search"],
+      ["python-developer", "Python developer"],
+      ["warehouse-worker", "Warehouse worker"],
+    ]);
+    expect(profile.searches[0]).toEqual(mine().searches[0]);
+    expect(profile.searches[1]).toMatchObject({ occupationGroups: python.search.occupationGroups, description: { require: ["python"] } });
+    expect(profile.searches[2]!.description).toEqual({ require: [], exclude: [] }); // a warehouse ad needn't mention Python
+    const { searches: _, ...shared } = profile;
+    const { searches: __, ...before } = mine();
+    expect(shared).toEqual(before);
+    expect(profileProblems(profile)).toEqual([]);
   });
 
-  test("add combines the lists without repeats", () => {
-    const next = applyTemplate(mine(), python, "add");
-    expect(next.title).toEqual({ require: ["utvecklare"], exclude: ["senior"] });
-    expect(next.description.require).toEqual(["python"]);
-    expect(next.occupationGroups.mode).toBe("keepOnly");
-    expect(next.occupationGroups.concepts.map((c) => c.id)).toEqual(["UXKZ_3zZ_ipB", "DJh5_yyF_hEM", "D9SL_mtn_vGM", "UxT1_tPF_Kbg"]);
-    expect(next.places).toEqual(mine().places);
+  test("adding one again adds a numbered copy, and nothing past the limit of searches", () => {
+    const twice = addTemplates(addTemplates(emptyProfile(), [python]).profile, [python]).profile;
+    expect(twice.searches.map((s) => s.name)).toEqual(["Python developer", "Python developer 2"]);
+
+    let nearly = emptyProfile();
+    for (let i = 0; i < MAX_SEARCHES - 1; i++) nearly = addSearch(nearly, emptySearch("s", `S${i}`));
+    const { profile, added } = addTemplates(nearly, [python, warehouse]);
+    expect(added).toBe(1);
+    expect(profile.searches.length).toBe(MAX_SEARCHES);
   });
 
-  test("add takes the template's occupation rule when the person's is in the other mode", () => {
-    const dropping = { ...mine(), occupationGroups: { mode: "exclude" as const, concepts: [{ id: "Z6TY_xDf_Yup", label: "Städare" }] } };
-    expect(applyTemplate(dropping, python, "add").occupationGroups).toEqual(python.rules.occupationGroups);
-  });
-
-  test("asks first only when the person already has word or occupation rules", () => {
-    expect(hasOwnWordOrOccupationRules(emptyProfile())).toBe(false);
-    expect(hasOwnWordOrOccupationRules({ ...emptyProfile(), excludeEmployers: ["X"], dropIfExperienceRequired: true })).toBe(false);
-    expect(hasOwnWordOrOccupationRules({ ...emptyProfile(), description: { require: [], exclude: ["körkort"] } })).toBe(true);
-    expect(hasOwnWordOrOccupationRules(mine())).toBe(true);
+  test("Try it uses the person's shared rules with this one search", () => {
+    const tried = tryTemplate(mine(), warehouse);
+    expect(tried.searches).toEqual([warehouse.search]);
+    expect(tried.places).toEqual(mine().places);
+    expect(tried.excludeEmployers).toEqual(["Bemanning AB"]);
   });
 });
 
@@ -158,8 +163,9 @@ const status = {
 } as unknown as Status;
 
 const preview = {
-  days: 30, evaluated: 200, kept: 17, dropped: 183, duplicates: 0, perRule: [], wouldChange: 0, alreadyHandled: 0, awaitingDetails: 4,
+  days: 30, evaluated: 0, kept: 0, dropped: 0, duplicates: 0, perRule: [], wouldChange: 0, alreadyHandled: 0, awaitingDetails: 0,
   notYetCandidates: 0, keptSamples: [], droppedSamples: [], earlier: { ads: 0, kept: 0, perRule: [], droppedSamples: [] },
+  total: { ads: 200, kept: 17, unsure: 0, dropped: 183, duplicates: 0, perRule: [], perSearch: [], factsUnknown: 0, textUnknown: 0, keptSamples: [] },
 } as unknown as Preview;
 
 function serve(saved: Profile, version = 0) {
@@ -210,51 +216,51 @@ test("cards are grouped, say what they keep and leave out, and the page says pla
   expect(cleaner.textContent).toContain("Leaves out:");
 });
 
-test("with no word or occupation rules, Use loads the template as unsaved changes and goes to Preview", async () => {
-  const fetch = serve(emptyProfile());
+const pick = (name: string) => card(name).querySelector<HTMLInputElement>(".template-pick input")!.click();
+
+test("ticking two unrelated templates adds both as searches in one go, beside the person's own, and goes to Preview", async () => {
+  const saved: Profile = { ...emptyProfile(), worktime: ["full"], searches: [{ ...emptySearch("my-search", "My search"), title: { require: ["utvecklare"], exclude: [] } }] };
+  const fetch = serve(saved, 3);
   const history = memoryHistory("/app/filters/templates");
   render(() => <App history={history} />);
   await until(() => expect(card("Warehouse worker")).toBeDefined());
+  expect(document.querySelector(".choose-bar")).toBeNull();
 
-  button(card("Warehouse worker"), "Use this template").click();
+  pick("Python developer");
+  pick("Warehouse worker");
+  await until(() => expect(document.querySelector(".choose-bar")?.textContent).toContain("2 templates chosen"));
+  expect(card("Python developer").hasAttribute("data-picked")).toBe(true);
+  button(document, "Add 2 as searches").click();
+
   await until(() => expect(history.get()).toBe("/app/filters/preview"));
   await until(() => expect(posted(fetch, "/api/pipeline/profile/preview").length).toBe(1));
   const sent = posted(fetch, "/api/pipeline/profile/preview")[0].profile as Profile;
-  expect(sent.occupationGroups.concepts.map((c) => c.label)).toEqual(["Lager- och terminalpersonal", "Truckförare"]);
-  expect(sent.places).toEqual(emptyProfile().places);
-  expect(document.querySelector(".unsaved-bar")).toBeNull(); // the Preview page shows its own save step instead
+  expect(sent.searches.map((s) => s.name)).toEqual(["My search", "Python developer", "Warehouse worker"]);
+  expect(sent.searches[2]!.occupationGroups.concepts.map((c) => c.label)).toEqual(["Lager- och terminalpersonal", "Truckförare"]);
+  expect(sent.searches[2]!.description.require).toEqual([]);
+  expect(sent.worktime).toEqual(["full"]);
   expect(sessionStorage.getItem("arbetswatch.rulesDraft")).toContain("kLyY_rwr_aJr");
 });
 
-test("with rules of their own the person chooses: Add combines, and Try it previews without loading anything", async () => {
-  const saved: Profile = { ...emptyProfile(), worktime: ["full"], title: { require: ["utvecklare"], exclude: [] } };
-  const fetch = serve(saved, 3);
+test("Try it previews one template as the only search, with the person's shared rules, without loading anything", async () => {
+  const saved: Profile = { ...emptyProfile(), worktime: ["full"], searches: [{ ...emptySearch("my-search", "My search"), title: { require: ["utvecklare"], exclude: [] } }] };
+  const fetch = serve(saved, 4); // a version of its own: the draft of the test before is about version 3
   const history = memoryHistory("/app/filters/templates");
   render(() => <App history={history} />);
   await until(() => expect(card("Python developer")).toBeDefined());
 
-  // Try it: the template with the person's places and hours, sent to preview; the draft is untouched. With no recent
-  // ads it says so rather than "0 of 0".
-  preview.evaluated = 0;
+  // With no recent ads it says so rather than "0 of 0"; with some unknown details it gives a range.
+  preview.total.ads = 0;
   button(card("Cleaner"), "Try it").click();
   await until(() => expect(card("Cleaner").querySelector(".template-trial")?.textContent).toContain("no ads from the last 30 days to try it on"));
-  preview.evaluated = 200;
+  preview.total.ads = 200;
+  preview.total.unsure = 5;
   button(card("Python developer"), "Try it").click();
-  await until(() => expect(card("Python developer").querySelector(".template-trial")?.textContent).toContain("keep 17 of the 200 ads"));
+  await until(() => expect(card("Python developer").querySelector(".template-trial")?.textContent).toContain("keep 12 to 17 of the 200 ads"));
   const tried = posted(fetch, "/api/pipeline/profile/preview")[1].profile as Profile;
   expect(tried.worktime).toEqual(["full"]);
-  expect(tried.title.require).toEqual([]);
-  expect(tried.description.require).toEqual(["python"]);
+  expect(tried.searches.map((s) => s.name)).toEqual(["Python developer"]);
   expect(history.get()).toBe("/app/filters/templates");
   expect(document.querySelector(".unsaved-bar")).toBeNull();
-
-  button(card("Python developer"), "Use this template…").click();
-  await until(() => expect(document.querySelector(".dialog-title")?.textContent).toBe("You already have word or occupation rules"));
-  button(document, "Add to them").click();
-  await until(() => expect(history.get()).toBe("/app/filters/preview"));
-  await until(() => expect(posted(fetch, "/api/pipeline/profile/preview").length).toBe(3));
-  const added = posted(fetch, "/api/pipeline/profile/preview")[2].profile as Profile;
-  expect(added.title.require).toEqual(["utvecklare"]);
-  expect(added.description.require).toEqual(["python"]);
-  expect(added.occupationGroups.concepts.length).toBe(4);
+  preview.total.unsure = 0;
 });

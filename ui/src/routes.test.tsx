@@ -119,3 +119,45 @@ test("the start address goes to To review, and an unknown one says so", async ()
     expect(document.body.textContent).toContain("No page at this address");
   });
 });
+
+test("kept ads carry their searches as labels, and a list can be narrowed to one search in its address", async () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const labelled = { ...item, matchedSearches: [{ id: "python", name: hostile }, { id: "warehouse", name: "Warehouse" }] };
+  const profile = { schema: 2, searches: [{ id: "python", name: "Python developer" }, { id: "warehouse", name: "Warehouse" }] };
+  const fetch = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/pipeline/status")) return json(status);
+    if (url === "/api/pipeline/profile") return json({ version: 3, profile, rules: [] });
+    if (url.startsWith("/api/pipeline/candidates?")) return json({ items: [labelled], more: true });
+    return new Response("{}", { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const history = memoryHistory("/app/review");
+  render(() => <App history={history} />);
+  await vi.waitFor(async () => {
+    await settle();
+    expect(document.querySelectorAll(".ad-row .search-badge").length).toBe(2);
+  });
+  // A name is text, never markup.
+  expect(document.querySelector(".search-badge")?.textContent).toBe(hostile);
+  expect(document.querySelector("img")).toBeNull();
+
+  const select = document.querySelector<HTMLSelectElement>(".search-filter select")!;
+  expect([...select.options].map((o) => o.textContent)).toEqual(["All searches", "Python developer", "Warehouse"]);
+  select.value = "warehouse";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(async () => {
+    await settle();
+    expect(history.get()).toBe("/app/review?search=warehouse");
+    expect(fetch).toHaveBeenCalledWith("/api/pipeline/candidates?tab=review&offset=0&limit=25&search=warehouse", expect.anything());
+  });
+  // Ads and pages opened from the narrowed list keep it.
+  expect(document.querySelector<HTMLAnchorElement>(".ad-row-link")?.getAttribute("href")).toBe("/app/review/42?search=warehouse");
+  expect(document.querySelector<HTMLAnchorElement>('.pager a[aria-label="Next page"], .pager-step[href]')?.getAttribute("href")).toBe("/app/review?search=warehouse&page=2");
+
+  // An address with something that can't be a search ID shows the whole list.
+  history.set({ value: "/app/review?search=%3Cb%3E" });
+  await vi.waitFor(async () => {
+    await settle();
+    expect(fetch).toHaveBeenLastCalledWith("/api/pipeline/candidates?tab=review&offset=0&limit=25", expect.anything());
+  });
+});

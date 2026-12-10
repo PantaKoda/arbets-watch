@@ -41,7 +41,10 @@ function HelpPart(props: { id: HelpSection; children: JSX.Element }) {
   );
 }
 
-const FILTER_GROUPS: readonly { icon: IconName; name: string; href: string; does: string; example: string }[] = [
+type FilterGroup = { icon: IconName; name: string; href: string; does: string; example: string };
+
+/** The shared rules: every ad must pass them, whichever search it fits. */
+const SHARED_GROUPS: readonly FilterGroup[] = [
   {
     icon: "map",
     name: "Places",
@@ -57,18 +60,11 @@ const FILTER_GROUPS: readonly { icon: IconName; name: string; href: string; does
     example: "Full time and Not given: part-time jobs stay out, ads that don't say stay in.",
   },
   {
-    icon: "text",
-    name: "Title words",
-    href: "/filters/title",
-    does: "Words the title must have, or must not have.",
-    example: "Must contain “utvecklare” keeps Systemutvecklare and Webbutvecklare; must not contain “senior” drops Senior utvecklare.",
-  },
-  {
-    icon: "papers",
-    name: "Description words",
-    href: "/filters/description",
-    does: "The same, for the ad's full text.",
-    example: "Must contain “python” keeps only ads that mention Python somewhere in the text.",
+    icon: "briefcase",
+    name: "Employment type and duration",
+    href: "/filters/employment",
+    does: "Keep only, or drop, kinds of employment and durations, as Platsbanken labels them.",
+    example: "Drop Behovsanställning.",
   },
   {
     icon: "building",
@@ -85,13 +81,6 @@ const FILTER_GROUPS: readonly { icon: IconName; name: string; href: string; does
     example: "No licence? Switch on the driving licence rule.",
   },
   {
-    icon: "briefcase",
-    name: "Occupations and employment",
-    href: "/filters/occupations",
-    does: "Keep only, or drop, chosen occupation fields and groups, kinds of employment and durations, as Platsbanken labels them.",
-    example: "Keep only the field Data/IT.",
-  },
-  {
     icon: "repeat",
     name: "Reposts",
     href: "/filters/reposts",
@@ -99,6 +88,54 @@ const FILTER_GROUPS: readonly { icon: IconName; name: string; href: string; does
     example: "The same job posted again two weeks later shows up once.",
   },
 ];
+
+/** What each search has of its own. */
+const SEARCH_GROUPS: readonly FilterGroup[] = [
+  {
+    icon: "briefcase",
+    name: "Occupations",
+    href: "/filters#searches",
+    does: "Keep only, or leave out, chosen occupation fields and groups, as Platsbanken labels them.",
+    example: "Keep only the group Lager- och terminalpersonal.",
+  },
+  {
+    icon: "text",
+    name: "Title words",
+    href: "/filters#searches",
+    does: "Words the title must have, or must not have.",
+    example: "Must contain “utvecklare” keeps Systemutvecklare and Webbutvecklare; must not contain “senior” leaves out Senior utvecklare.",
+  },
+  {
+    icon: "papers",
+    name: "Description words",
+    href: "/filters#searches",
+    does: "The same, for the ad's full text.",
+    example: "Must contain “python” keeps only ads that mention Python somewhere in the text.",
+  },
+];
+
+function GroupList(props: { label: string; groups: readonly FilterGroup[] }) {
+  return (
+    <ul class="help-groups" aria-label={props.label}>
+      <For each={props.groups}>
+        {(g) => (
+          <li>
+            <span class="rule-icon">
+              <Icon name={g.icon} />
+            </span>
+            <div>
+              <a class="help-group-name" href={to(g.href)}>
+                {g.name}
+              </a>
+              <p>{g.does}</p>
+              <p class="muted small">Example: {g.example}</p>
+            </div>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
 
 export function HelpPage() {
   return (
@@ -133,28 +170,24 @@ export function HelpPage() {
 
         <HelpPart id="filters">
           <p>
-            Filters are fixed rules about facts in an ad: where the job is, its hours, its words. An ad that passes every rule goes to To review. One
-            that fails goes to <a href={to("/lists/filtered")}>Lists → Filtered out</a>, with the rule and the reason. New ads outside your places or
-            working hours are not brought in at all, so you won't see them anywhere here.
+            Filters are fixed rules about facts in an ad: where the job is, its hours, its words. They come in two kinds. <strong>Shared rules</strong>{" "}
+            apply to every ad. <strong>Searches</strong> say what kind of job you want, one search per kind: an ad is kept when it passes the shared
+            rules and fits any one of your searches. So a Python developer search and a warehouse search can sit side by side, and a warehouse ad
+            doesn't have to mention Python.
           </p>
-          <ul class="help-groups">
-            <For each={FILTER_GROUPS}>
-              {(g) => (
-                <li>
-                  <span class="rule-icon">
-                    <Icon name={g.icon} />
-                  </span>
-                  <div>
-                    <a class="help-group-name" href={to(g.href)}>
-                      {g.name}
-                    </a>
-                    <p>{g.does}</p>
-                    <p class="muted small">Example: {g.example}</p>
-                  </div>
-                </li>
-              )}
-            </For>
-          </ul>
+          <p>
+            A kept ad goes to To review with a label for each search it fits, and the lists can be narrowed to one search. An ad that fails goes to{" "}
+            <a href={to("/lists/filtered")}>Lists → Filtered out</a>, with the rule and the reason; one that fits none of your searches says so, and
+            names the search it came closest to. New ads outside your places or working hours are not brought in at all, so you won't see them
+            anywhere here. With no searches, the shared rules alone decide.
+          </p>
+          <h3>Shared rules</h3>
+          <GroupList label="Shared rules" groups={SHARED_GROUPS} />
+          <h3>Each search</h3>
+          <p class="muted small">
+            Open a search under <a href={`${to("/filters")}#searches`}>Filters → Searches</a> to change these. A search with no rules fits every ad.
+          </p>
+          <GroupList label="The rules of a search" groups={SEARCH_GROUPS} />
         </HelpPart>
 
         <HelpPart id="combine">
@@ -163,14 +196,19 @@ export function HelpPage() {
               <strong>Several places mean any of them.</strong> Göteborg and Mölndal keeps ads in either.
             </li>
             <li>
-              <strong>Different groups must all pass.</strong> An ad must be in your places, and have your hours, and pass every word and employer
-              rule.
+              <strong>Shared rules must all pass.</strong> An ad must be in your places, and have your hours, and pass the employment, employer and
+              requirement rules.
             </li>
             <li>
-              <strong>“Must contain one of”</strong>: at least one word on the list must appear. An empty list asks for nothing.
+              <strong>Several searches mean any of them.</strong> Within one search every rule must pass; across searches, fitting one is enough. An ad
+              that fits two gets both labels.
             </li>
             <li>
-              <strong>“Must not contain”</strong>: any one word on the list drops the ad. If an ad matches both lists, it is dropped.
+              <strong>“Must contain one of”</strong>: at least one word on the list must appear, for that search. An empty list asks for nothing.
+            </li>
+            <li>
+              <strong>“Must not contain”</strong>: any one word on the list means the ad doesn't fit that search. If an ad matches both lists of a
+              search, it doesn't fit it; another search can still keep it.
             </li>
             <li>
               <strong>Words are found inside longer words, and capitals don't matter.</strong> “lärare” also matches Förskollärare, and “chef” also
@@ -207,12 +245,13 @@ export function HelpPage() {
         <HelpPart id="change">
           <ol class="help-steps">
             <li>
-              Open a group under <a href={to("/filters")}>Filters</a> and change it. Nothing is used yet: a bar at the bottom says how many groups
-              you changed.
+              Open a shared rule or a search under <a href={to("/filters")}>Filters</a> and change it, or add a search. Nothing is used yet: a bar
+              at the bottom says how many parts you changed.
             </li>
             <li>
-              <strong>Preview</strong> tries your changes on the ads of the last 30 days (you can change the days) and shows how many would be kept
-              and dropped, by which rule, with examples.
+              <strong>Preview</strong> tries your changes on every ad of the last 30 days (you can change the days) and shows how many would be
+              kept, by each search, and how many dropped by which rule, with examples. When some ads' details aren't known yet, it says so and gives
+              the number kept as a range.
             </li>
             <li>
               <strong>Save.</strong> Only the exact rules you previewed can be saved. From then on, new ads are decided with them.
@@ -227,9 +266,10 @@ export function HelpPage() {
             <a href={to("/filters/rerun")}>Re-run</a>.
           </p>
           <p>
-            <strong>Templates</strong> are example rules for common jobs, such as Python developer, warehouse staff or cleaner. They are examples to
-            adapt, not finished filters: each one sets occupations and title or text words, never places or hours, and says what it leaves out. Using
-            one loads it as unsaved changes, and you preview and save as above. See <a href={to("/filters/templates")}>Filters → Templates</a>.
+            <strong>Templates</strong> are example searches for common jobs, such as Python developer, warehouse staff or cleaner. They are examples
+            to adapt, not finished filters: each one is a search with occupations and title or text words, never places or hours, and says what it
+            leaves out. Tick several, for different kinds of job, and add them together: each becomes a search of its own, as unsaved changes, and you
+            preview and save as above. See <a href={to("/filters/templates")}>Filters → Templates</a>.
           </p>
           <p>
             <strong>Nothing is deleted by a filter.</strong> In Filtered out, “Should have been kept” moves an ad to To review. Filtered-out ads you

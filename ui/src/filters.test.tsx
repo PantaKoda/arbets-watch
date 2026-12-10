@@ -39,16 +39,20 @@ const preview: Preview = {
   days: 30, evaluated: 120, kept: 40, dropped: 80, duplicates: 3, perRule: [{ rule: "worktime", name: "Working hours", count: 80 }],
   wouldChange: 12, alreadyHandled: 0, awaitingDetails: 0, notYetCandidates: 5, keptSamples: [], droppedSamples: [],
   earlier: { ads: 0, kept: 0, perRule: [], droppedSamples: [] },
+  total: {
+    ads: 300, kept: 40, unsure: 0, dropped: 257, duplicates: 3, perRule: [{ rule: "worktime", name: "Working hours", count: 257 }], perSearch: [],
+    factsUnknown: 0, textUnknown: 0, keptSamples: [],
+  },
 } as unknown as Preview;
 
 const regions = [{ id: "r-ha", label: "Hallands län", municipalities: [{ id: "m-hst", label: "Halmstad" }] }];
 
-function serve() {
+function serve(saved = emptyProfile(), version = 0) {
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/pipeline/status") return json(status);
     if (url === "/api/places") return json(regions);
-    if (url === "/api/pipeline/profile" && init?.method === "GET") return json({ version: 0, profile: emptyProfile(), rules: [] });
+    if (url === "/api/pipeline/profile" && init?.method === "GET") return json({ version, profile: saved, rules: [] });
     if (url === "/api/pipeline/profile/preview") return json(preview);
     if (url === "/api/pipeline/profile") return json({ version: 1 });
     return new Response("{}", { status: 404 });
@@ -75,7 +79,7 @@ test("a rule page edits the draft; the unsaved bar leads to a preview of exactly
 
   checkbox("Part time").click();
   checkbox("Not given").click();
-  await until(() => expect(document.querySelector(".unsaved-bar")?.textContent).toContain("1 rule group changed"));
+  await until(() => expect(document.querySelector(".unsaved-bar")?.textContent).toContain("1 part of the rules changed"));
 
   // The overview shows the new value and marks the group as changed; the draft survives moving between pages.
   history.set({ value: "/app/filters" });
@@ -99,4 +103,56 @@ test("a rule page edits the draft; the unsaved bar leads to a preview of exactly
   await until(() => expect(bodyOf(fetch, "/api/pipeline/profile")).toMatchObject({ baseVersion: 0, profile: { worktime: ["full"] } }));
   await until(() => expect(history.get()).toBe("/app/filters"));
   expect(sessionStorage.getItem("arbetswatch.rulesDraft")).toBeNull();
+});
+
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text)!;
+
+test("searches: a new one has its own address and pages; the preview counts each search and says what isn't known", async () => {
+  const fetch = serve({ ...emptyProfile(), worktime: ["full"] }, 2);
+  const history = memoryHistory("/app/filters");
+  render(() => <App history={history} />);
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("Filters"));
+  expect(document.querySelector('[aria-label="Shared rules"]')?.textContent).toContain("Employment type and duration");
+  expect(document.body.textContent).toContain("No searches: the shared rules alone decide.");
+
+  button("New empty search").click();
+  await until(() => expect(history.get()).toBe("/app/filters/searches/new-search"));
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("New search"));
+  const name = document.querySelector<HTMLInputElement>('input[maxlength="60"]')!;
+  name.value = "Warehouse";
+  name.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("Warehouse"));
+
+  // Its title words page: the address stays the search's own ID, whatever its name.
+  history.set({ value: "/app/filters/searches/new-search/title" });
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("Title words"));
+  expect(document.querySelector(".eyebrow")?.textContent).toBe("Search: Warehouse");
+  const require = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  require.value = "lager\nterminal";
+  require.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await until(() => expect(document.querySelector(".unsaved-bar")?.textContent).toContain("1 part of the rules changed"));
+
+  // An address from before searches leads to the one search's page.
+  history.set({ value: "/app/filters/description" });
+  await until(() => expect(history.get()).toBe("/app/filters/searches/new-search/description"));
+  history.set({ value: "/app/filters/searches/gone" });
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("No such search"));
+
+  preview.total = {
+    ...preview.total, kept: 52, unsure: 6, factsUnknown: 9, textUnknown: 0,
+    perSearch: [{ id: "new-search", name: "Warehouse", kept: 52 }],
+  };
+  history.set({ value: "/app/filters/preview" });
+  await until(() => expect(bodyOf(fetch, "/api/pipeline/profile/preview")?.profile.searches).toEqual([
+    {
+      id: "new-search", name: "Warehouse", title: { require: ["lager", "terminal"], exclude: [] }, description: { require: [], exclude: [] },
+      occupationFields: { mode: "off", concepts: [] }, occupationGroups: { mode: "off", concepts: [] },
+    },
+  ]));
+  await until(() => expect(document.querySelector(".stat-value")?.textContent).toBe("46–52"));
+  const main = document.querySelector("main")!.textContent!;
+  expect(main).toContain("Search: WarehouseNew");
+  expect(main).toContain("Kept by each search");
+  expect(main).toContain("Occupation and employment are not known yet for 9 ads");
+  expect(main).toContain("So 6 of the kept ads pass only for now");
 });
