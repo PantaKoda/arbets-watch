@@ -428,9 +428,9 @@ public sealed class AdStore : IDisposable
             search ??= TextSearch.None;
             using var connection = Connect();
             using var command = connection.CreateCommand();
-            var where = AdFilterSql.Where(filter, command, "s");
-            var join = search.IsEmpty ? string.Empty : " JOIN ad_text t ON t.id = s.id";
-            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body")}";
+            var where = search.IsAdId ? "1" : AdFilterSql.Where(filter, command, "s");
+            var join = search.IsEmpty || search.IsAdId ? string.Empty : " JOIN ad_text t ON t.id = s.id";
+            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body", "s.id")}";
 
             // Rows without a publication time sort last, as they do in the descending index.
             var position = string.Empty;
@@ -479,9 +479,9 @@ public sealed class AdStore : IDisposable
             search ??= TextSearch.None;
             using var connection = Connect();
             using var command = connection.CreateCommand();
-            var where = AdFilterSql.Where(filter, command, "s");
-            var join = search.IsEmpty ? string.Empty : " JOIN ad_text t ON t.id = s.id";
-            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body")}";
+            var where = search.IsAdId ? "1" : AdFilterSql.Where(filter, command, "s");
+            var join = search.IsEmpty || search.IsAdId ? string.Empty : " JOIN ad_text t ON t.id = s.id";
+            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body", "s.id")}";
             command.CommandText = $"""
                 SELECT COUNT(*)
                 FROM ad_summary s{join}
@@ -507,9 +507,9 @@ public sealed class AdStore : IDisposable
             search ??= TextSearch.None;
             using var connection = Connect();
             using var command = connection.CreateCommand();
-            var where = AdFilterSql.Where(filter, command, "s");
-            var join = search.IsEmpty ? string.Empty : " JOIN ad_text t ON t.id = s.id";
-            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body")}";
+            var where = search.IsAdId ? "1" : AdFilterSql.Where(filter, command, "s");
+            var join = search.IsEmpty || search.IsAdId ? string.Empty : " JOIN ad_text t ON t.id = s.id";
+            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body", "s.id")}";
             command.CommandText = $"""
                 SELECT s.id, st.first_seen_utc
                 FROM ad_summary s JOIN ad_state st ON st.id = s.id{join}

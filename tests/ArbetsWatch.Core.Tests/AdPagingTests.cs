@@ -142,4 +142,21 @@ public sealed class AdPagingTests
         Assert.Equal(["1"], await temp.Store.FilterPublishedAsync(["1", "2", "3", "4"], T0));
         Assert.Empty(await temp.Store.FilterPublishedAsync([], T0));
     }
+
+    [Fact]
+    public async Task An_id_search_finds_the_ad_whatever_the_filter_in_pages_counts_and_sightings()
+    {
+        using var temp = new TempStore();
+        await temp.BaselineAsync(Fixtures.Ad("123456"), Fixtures.Ad("654321"));
+        var partTimeOnly = AdFilter.Default with { Worktime = WorktimeSet.PartTime };
+        var search = TextSearch.Parse("123456");
+
+        Assert.True(search.IsAdId);
+        Assert.Equal("123456", Assert.Single(await temp.Store.QueryPageAsync(partTimeOnly, T0, 10, search: search)).Ad.Id);
+        Assert.Equal(1, await temp.Store.CountMatchingAsync(partTimeOnly, T0, search));
+        Assert.Equal("123456", Assert.Single(await temp.Store.QueryFirstSeenSinceAsync(partTimeOnly, T0, DateTimeOffset.UnixEpoch, 10, search)).Id);
+        Assert.Equal(
+            (await temp.Store.QueryAsync(partTimeOnly, T0, search: search)).Select(r => r.Ad.Id),
+            (await temp.Store.QueryPageAsync(partTimeOnly, T0, 10, search: search)).Select(r => r.Ad.Id));
+    }
 }
