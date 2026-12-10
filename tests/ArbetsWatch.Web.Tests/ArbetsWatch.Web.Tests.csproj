@@ -21,4 +21,9 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The setup script the owner runs once; a test runs the same file. -->
+    <None Include="..\..\deploy\postgres-setup.sql" Link="postgres-setup.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

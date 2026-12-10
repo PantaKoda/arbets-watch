@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace ArbetsWatch.Web.Pipeline;
 
@@ -15,11 +15,11 @@ public sealed partial class PipelineStore
     public Task<int> ExpireLeasesAsync(DateTimeOffset now, CancellationToken ct = default) =>
         WriteAsync((connection, transaction) => ExpireLeases(connection, transaction, now), ct);
 
-    private static int ExpireLeases(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now) =>
+    private static int ExpireLeases(NpgsqlConnection connection, NpgsqlTransaction transaction, DateTimeOffset now) =>
         Execute(connection, transaction, """
-            UPDATE candidate SET state = lease_state, state_utc = $now, lease_state = NULL, lease_until_utc = NULL, lease_claim = NULL
-            WHERE lease_until_utc IS NOT NULL AND lease_until_utc <= $now AND state IN ('triaging', 'generating') AND lease_state IS NOT NULL
-            """, ("$now", Ms(now)));
+            UPDATE candidate SET state = lease_state, state_utc = @now, lease_state = NULL, lease_until_utc = NULL, lease_claim = NULL
+            WHERE lease_until_utc IS NOT NULL AND lease_until_utc <= @now AND state IN ('triaging', 'generating') AND lease_state IS NOT NULL
+            """, ("@now", (now)));
 
     /// <summary>
     /// Claims up to <paramref name="max"/> ads for a worker: unrated new ads for <c>triage</c>, approved ads with details
@@ -32,7 +32,7 @@ public sealed partial class PipelineStore
             ExpireLeases(connection, transaction, now);
             var (from, to) = scope == "triage" ? (States.New, States.Triaging) : (States.Approved, States.Generating);
 
-            if (Scalar(connection, transaction, "SELECT ad_ids FROM claim WHERE claim_id = $claim AND scope = $scope", ("$claim", claimId), ("$scope", scope)) is string existing)
+            if (Scalar(connection, transaction, "SELECT ad_ids::text FROM claim WHERE claim_id = @claim AND scope = @scope", ("@claim", claimId), ("@scope", scope)) is string existing)
             {
                 var ids = JsonSerializer.Deserialize<List<string>>(existing) ?? [];
                 return [.. ids.Select(id => ReadCandidate(connection, transaction, id)).OfType<Candidate>().Where(c => c.State == to && c.LeaseUntilUtc > now)];
@@ -41,22 +41,22 @@ public sealed partial class PipelineStore
             var extra = scope == "triage" ? "AND rating IS NULL" : "AND doc_status IS NULL";
             using var select = Command(connection, transaction, $"""
                 SELECT ad_id FROM candidate
-                WHERE state = $from AND details_status <> 'pending' AND unpublished_utc IS NULL {extra}
-                ORDER BY COALESCE(deadline_utc, last_publication_utc, 9223372036854775807), state_utc, ad_id
-                LIMIT $max
-                """, ("$from", from), ("$max", max));
+                WHERE state = @from AND details_status <> 'pending' AND unpublished_utc IS NULL {extra}
+                ORDER BY COALESCE(deadline_utc, last_publication_utc) NULLS LAST, state_utc, ad_id
+                LIMIT @max
+                """, ("@from", from), ("@max", max));
             var claimed = ReadStrings(select);
             var until = now + LeaseTime;
             foreach (var id in claimed)
             {
                 Execute(connection, transaction, """
-                    UPDATE candidate SET state = $to, lease_state = $from, lease_until_utc = $until, lease_claim = $claim
-                    WHERE ad_id = $id
-                    """, ("$id", id), ("$to", to), ("$from", from), ("$until", Ms(until)), ("$claim", claimId));
+                    UPDATE candidate SET state = @to, lease_state = @from, lease_until_utc = @until, lease_claim = @claim
+                    WHERE ad_id = @id
+                    """, ("@id", id), ("@to", to), ("@from", from), ("@until", (until)), ("@claim", claimId));
             }
 
-            Execute(connection, transaction, "INSERT INTO claim (claim_id, scope, created_utc, ad_ids) VALUES ($claim, $scope, $now, $ids)",
-                ("$claim", claimId), ("$scope", scope), ("$now", Ms(now)), ("$ids", JsonSerializer.Serialize(claimed)));
+            Execute(connection, transaction, "INSERT INTO claim (claim_id, scope, created_utc, ad_ids) VALUES (@claim, @scope, @now, @ids)",
+                ("@claim", claimId), ("@scope", scope), ("@now", (now)), ("@ids", Json(JsonSerializer.Serialize(claimed))));
             return [.. claimed.Select(id => ReadCandidate(connection, transaction, id)!)];
         }, ct);
 
@@ -89,16 +89,16 @@ public sealed partial class PipelineStore
 
                 var seq = NextSeq(connection, transaction);
                 Execute(connection, transaction,
-                    "UPDATE candidate SET rating = $verdict, rating_reason = $reason, rating_gaps = $gaps, rated_utc = $now, seq = $seq WHERE ad_id = $id",
-                    ("$id", rating.Id), ("$verdict", rating.Verdict), ("$reason", rating.Reason), ("$gaps", gaps), ("$now", Ms(now)), ("$seq", seq));
+                    "UPDATE candidate SET rating = @verdict, rating_reason = @reason, rating_gaps = @gaps, rated_utc = @now, seq = @seq WHERE ad_id = @id",
+                    ("@id", rating.Id), ("@verdict", rating.Verdict), ("@reason", rating.Reason), ("@gaps", Json(gaps)), ("@now", (now)), ("@seq", seq));
 
                 if (c.State is States.New or States.Triaging)
                 {
                     var to = rating.Verdict == Ratings.No ? States.Rejected : States.Shortlisted;
                     Execute(connection, transaction, """
-                        UPDATE candidate SET state = $to, state_utc = $now, lease_state = NULL, lease_until_utc = NULL, lease_claim = NULL
-                        WHERE ad_id = $id
-                        """, ("$id", rating.Id), ("$to", to), ("$now", Ms(now)));
+                        UPDATE candidate SET state = @to, state_utc = @now, lease_state = NULL, lease_until_utc = NULL, lease_claim = NULL
+                        WHERE ad_id = @id
+                        """, ("@id", rating.Id), ("@to", to), ("@now", (now)));
                     results.Add(new(rating.Id, "applied"));
                 }
                 else
@@ -132,15 +132,15 @@ public sealed partial class PipelineStore
             var active = c.State is States.Generating or States.Approved;
             var to = !active ? c.State : status == "ready" ? States.Ready : States.Approved;
             Execute(connection, transaction, """
-                UPDATE candidate SET doc_status = $status, doc_folder = $folder, doc_note = $note, doc_utc = $now, seq = $seq,
-                    state = $to, state_utc = CASE WHEN state = $to THEN state_utc ELSE $now END,
-                    lease_state = CASE WHEN $active = 1 THEN NULL ELSE lease_state END,
-                    lease_until_utc = CASE WHEN $active = 1 THEN NULL ELSE lease_until_utc END,
-                    lease_claim = CASE WHEN $active = 1 THEN NULL ELSE lease_claim END
-                WHERE ad_id = $id
+                UPDATE candidate SET doc_status = @status, doc_folder = @folder, doc_note = @note, doc_utc = @now, seq = @seq,
+                    state = @to, state_utc = CASE WHEN state = @to THEN state_utc ELSE @now END,
+                    lease_state = CASE WHEN @active THEN NULL ELSE lease_state END,
+                    lease_until_utc = CASE WHEN @active THEN NULL ELSE lease_until_utc END,
+                    lease_claim = CASE WHEN @active THEN NULL ELSE lease_claim END
+                WHERE ad_id = @id
                 """,
-                ("$id", id), ("$status", status), ("$folder", folder), ("$note", note), ("$now", Ms(now)), ("$seq", seq), ("$to", to),
-                ("$active", active ? 1 : 0));
+                ("@id", id), ("@status", status), ("@folder", folder), ("@note", note), ("@now", (now)), ("@seq", seq), ("@to", to),
+                ("@active", active));
             return new ItemResult(id, active ? "applied" : "stored");
         }, ct);
 }

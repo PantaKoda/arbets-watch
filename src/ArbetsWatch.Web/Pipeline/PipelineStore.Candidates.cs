@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using ArbetsWatch.Core.Details;
-using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace ArbetsWatch.Web.Pipeline;
 
@@ -11,9 +11,9 @@ public sealed partial class PipelineStore
         "ad_id, origin, added_utc, first_seen_utc, published_utc, last_publication_utc, deadline_utc, headline, employer, org_number, " +
         "place, worktime, url, country_id, region_id, municipality_id, worktime_id, occupation_id, occupation_label, group_id, group_label, " +
         "field_id, field_label, employment_type_id, employment_type_label, duration_id, duration_label, driving_licence, experience, " +
-        "description, requirements, text_dropped_utc, details_status, details_attempts, state, state_utc, lease_until_utc, undo_state, " +
-        "decision, decision_rule, decision_reason, decision_version, duplicate_of, corrected_utc, rating, rating_reason, rating_gaps, rated_utc, " +
-        "doc_status, doc_folder, doc_note, doc_utc, applied_utc, unpublished_utc, seq";
+        "description, requirements::text, text_dropped_utc, details_status, details_attempts, state, state_utc, lease_until_utc, undo_state, " +
+        "decision, decision_rule, decision_reason, decision_version, duplicate_of, corrected_utc, rating, rating_reason, rating_gaps::text, rated_utc, " +
+        "doc_status, doc_folder, doc_note, doc_utc, applied_utc, unpublished_utc, seq, acted_utc";
 
     /// <summary>Retry delays for a details fetch that failed or found nothing yet (JobSearch can lag the stream a little).</summary>
     private static readonly TimeSpan[] DetailsBackoff =
@@ -46,35 +46,35 @@ public sealed partial class PipelineStore
             if (Insert(connection, transaction, ad, "manual", States.Approved, now) == 1)
             {
                 Execute(connection, transaction,
-                    "UPDATE candidate SET decision = 'manual', decision_rule = 'manual', decision_reason = 'Added by you from the full ad list.' WHERE ad_id = $id",
-                    ("$id", ad.Id));
+                    "UPDATE candidate SET decision = 'manual', decision_rule = 'manual', decision_reason = 'Added by you from the full ad list.', acted_utc = @now WHERE ad_id = @id",
+                    ("@id", ad.Id), ("@now", now));
                 return ActionResult.Done;
             }
 
             return Act(connection, transaction, ad.Id, "prepare", now);
         }, ct);
 
-    private static int Insert(SqliteConnection connection, SqliteTransaction transaction, NewCandidate ad, string origin, string state, DateTimeOffset now) =>
+    private static int Insert(NpgsqlConnection connection, NpgsqlTransaction transaction, NewCandidate ad, string origin, string state, DateTimeOffset now) =>
         Execute(connection, transaction, """
             INSERT INTO candidate (ad_id, origin, added_utc, first_seen_utc, published_utc, last_publication_utc, headline, employer, place,
                 worktime, url, country_id, region_id, municipality_id, worktime_id, details_status, details_next_utc, state, state_utc, seq)
-            VALUES ($id, $origin, $now, $firstSeen, $published, $last, $headline, $employer, $place, $worktime, $url, $country, $region,
-                $municipality, $worktimeId, 'pending', $now, $state, $now, $seq)
+            VALUES (@id, @origin, @now, @firstSeen, @published, @last, @headline, @employer, @place, @worktime, @url, @country, @region,
+                @municipality, @worktimeId, 'pending', @now, @state, @now, @seq)
             ON CONFLICT (ad_id) DO NOTHING
             """,
-            ("$id", ad.Id), ("$origin", origin), ("$now", Ms(now)), ("$firstSeen", Ms(ad.FirstSeenUtc)), ("$published", Ms(ad.PublishedUtc)),
-            ("$last", Ms(ad.LastPublicationUtc)), ("$headline", Cap(ad.Headline, 300)), ("$employer", Cap(ad.Employer, 200)),
-            ("$place", Cap(ad.Place, 200)), ("$worktime", Cap(ad.Worktime, 80)), ("$url", Cap(ad.Url, 500)), ("$country", ad.CountryId),
-            ("$region", ad.RegionId), ("$municipality", ad.MunicipalityId), ("$worktimeId", ad.WorktimeId), ("$state", state),
-            ("$seq", NextSeq(connection, transaction)));
+            ("@id", ad.Id), ("@origin", origin), ("@now", (now)), ("@firstSeen", (ad.FirstSeenUtc)), ("@published", (ad.PublishedUtc)),
+            ("@last", (ad.LastPublicationUtc)), ("@headline", Cap(ad.Headline, 300)), ("@employer", Cap(ad.Employer, 200)),
+            ("@place", Cap(ad.Place, 200)), ("@worktime", Cap(ad.Worktime, 80)), ("@url", Cap(ad.Url, 500)), ("@country", ad.CountryId),
+            ("@region", ad.RegionId), ("@municipality", ad.MunicipalityId), ("@worktimeId", ad.WorktimeId), ("@state", state),
+            ("@seq", NextSeq(connection, transaction)));
 
     /// <summary>Candidates whose details are due to be fetched, oldest first.</summary>
     public Task<IReadOnlyList<string>> DueForDetailsAsync(DateTimeOffset now, int limit, CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyList<string>>(connection =>
+        ReadAsync<IReadOnlyList<string>>((connection, transaction) =>
         {
-            using var command = Command(connection, null,
-                "SELECT ad_id FROM candidate WHERE details_status = 'pending' AND details_next_utc <= $now ORDER BY details_next_utc, ad_id LIMIT $limit",
-                ("$now", Ms(now)), ("$limit", limit));
+            using var command = Command(connection, transaction,
+                "SELECT ad_id FROM candidate WHERE details_status = 'pending' AND details_next_utc <= @now ORDER BY details_next_utc, ad_id LIMIT @limit",
+                ("@now", (now)), ("@limit", limit));
             return ReadStrings(command);
         }, ct);
 
@@ -100,27 +100,27 @@ public sealed partial class PipelineStore
             var seq = NextSeq(connection, transaction);
             if (facts is null)
             {
-                Execute(connection, transaction, "UPDATE candidate SET details_status = 'missing', details_next_utc = NULL, seq = $seq WHERE ad_id = $id",
-                    ("$id", id), ("$seq", seq));
+                Execute(connection, transaction, "UPDATE candidate SET details_status = 'missing', details_next_utc = NULL, seq = @seq WHERE ad_id = @id",
+                    ("@id", id), ("@seq", seq));
             }
             else
             {
                 Execute(connection, transaction, """
                     UPDATE candidate SET
-                        headline = COALESCE($headline, headline), employer = COALESCE($employer, employer), org_number = $org, deadline_utc = $deadline,
-                        occupation_id = $oid, occupation_label = $olabel, group_id = $gid, group_label = $glabel, field_id = $fid, field_label = $flabel,
-                        employment_type_id = $eid, employment_type_label = $elabel, duration_id = $did, duration_label = $dlabel,
-                        driving_licence = $licence, experience = $experience, description = $description, requirements = $requirements,
-                        details_status = 'ok', details_next_utc = NULL, seq = $seq
-                    WHERE ad_id = $id
+                        headline = COALESCE(@headline, headline), employer = COALESCE(@employer, employer), org_number = @org, deadline_utc = @deadline,
+                        occupation_id = @oid, occupation_label = @olabel, group_id = @gid, group_label = @glabel, field_id = @fid, field_label = @flabel,
+                        employment_type_id = @eid, employment_type_label = @elabel, duration_id = @did, duration_label = @dlabel,
+                        driving_licence = @licence, experience = @experience, description = @description, requirements = @requirements,
+                        details_status = 'ok', details_next_utc = NULL, seq = @seq
+                    WHERE ad_id = @id
                     """,
-                    ("$id", id), ("$seq", seq), ("$headline", facts.Headline), ("$employer", facts.Employer), ("$org", facts.OrgNumber),
-                    ("$deadline", Ms(facts.ApplicationDeadline)), ("$oid", facts.Occupation?.Id), ("$olabel", facts.Occupation?.Label),
-                    ("$gid", facts.OccupationGroup?.Id), ("$glabel", facts.OccupationGroup?.Label), ("$fid", facts.OccupationField?.Id),
-                    ("$flabel", facts.OccupationField?.Label), ("$eid", facts.EmploymentType?.Id), ("$elabel", facts.EmploymentType?.Label),
-                    ("$did", facts.Duration?.Id), ("$dlabel", facts.Duration?.Label), ("$licence", Bool(facts.DrivingLicenceRequired)),
-                    ("$experience", Bool(facts.ExperienceRequired)), ("$description", facts.Description),
-                    ("$requirements", facts.Requirements.Count == 0 ? null : JsonSerializer.Serialize(facts.Requirements, StoredJson)));
+                    ("@id", id), ("@seq", seq), ("@headline", facts.Headline), ("@employer", facts.Employer), ("@org", facts.OrgNumber),
+                    ("@deadline", (facts.ApplicationDeadline)), ("@oid", facts.Occupation?.Id), ("@olabel", facts.Occupation?.Label),
+                    ("@gid", facts.OccupationGroup?.Id), ("@glabel", facts.OccupationGroup?.Label), ("@fid", facts.OccupationField?.Id),
+                    ("@flabel", facts.OccupationField?.Label), ("@eid", facts.EmploymentType?.Id), ("@elabel", facts.EmploymentType?.Label),
+                    ("@did", facts.Duration?.Id), ("@dlabel", facts.Duration?.Label), ("@licence", (facts.DrivingLicenceRequired)),
+                    ("@experience", (facts.ExperienceRequired)), ("@description", facts.Description),
+                    ("@requirements", Json(facts.Requirements.Count == 0 ? null : JsonSerializer.Serialize(facts.Requirements, StoredJson))));
             }
 
             var candidate = ReadCandidate(connection, transaction, id)!;
@@ -138,19 +138,19 @@ public sealed partial class PipelineStore
     public Task<bool> DetailsAttemptFailedAsync(string id, DateTimeOffset now, CancellationToken ct = default) =>
         WriteAsync((connection, transaction) =>
         {
-            var attempts = Count(connection, transaction, "SELECT details_attempts FROM candidate WHERE ad_id = $id AND details_status = 'pending'", ("$id", id));
+            var attempts = Count(connection, transaction, "SELECT details_attempts FROM candidate WHERE ad_id = @id AND details_status = 'pending'", ("@id", id));
             var giveUp = attempts >= DetailsBackoff.Length;
             if (!giveUp)
             {
                 Execute(connection, transaction,
-                    "UPDATE candidate SET details_attempts = details_attempts + 1, details_next_utc = $next WHERE ad_id = $id",
-                    ("$id", id), ("$next", Ms(now + DetailsBackoff[(int)attempts])));
+                    "UPDATE candidate SET details_attempts = details_attempts + 1, details_next_utc = @next WHERE ad_id = @id",
+                    ("@id", id), ("@next", (now + DetailsBackoff[(int)attempts])));
             }
 
             return giveUp;
         }, ct);
 
-    private static void RecordFingerprint(SqliteConnection connection, SqliteTransaction transaction, Candidate candidate)
+    private static void RecordFingerprint(NpgsqlConnection connection, NpgsqlTransaction transaction, Candidate candidate)
     {
         if (candidate.OrgNumber is not { } org)
         {
@@ -158,31 +158,31 @@ public sealed partial class PipelineStore
         }
 
         Execute(connection, transaction, """
-            INSERT INTO fingerprint (ad_id, org_number, headline_key, at_utc) VALUES ($id, $org, $key, $at)
+            INSERT INTO fingerprint (ad_id, org_number, headline_key, at_utc) VALUES (@id, @org, @key, @at)
             ON CONFLICT (ad_id) DO UPDATE SET org_number = excluded.org_number, headline_key = excluded.headline_key, at_utc = excluded.at_utc
             """,
-            ("$id", candidate.Id), ("$org", org), ("$key", RuleEngine.HeadlineKey(candidate.Headline)),
-            ("$at", Ms(candidate.PublishedUtc ?? candidate.FirstSeenUtc ?? candidate.AddedUtc)));
+            ("@id", candidate.Id), ("@org", org), ("@key", RuleEngine.HeadlineKey(candidate.Headline)),
+            ("@at", (candidate.PublishedUtc ?? candidate.FirstSeenUtc ?? candidate.AddedUtc)));
     }
 
     /// <summary>The earliest other ad with the same employer and title key, at or before <c>when</c>; ties go to the lower ID.</summary>
-    internal static RepostLookup Reposts(SqliteConnection connection, SqliteTransaction? transaction) =>
+    internal static RepostLookup Reposts(NpgsqlConnection connection, NpgsqlTransaction? transaction) =>
         (adId, org, key, from, when) =>
         {
             using var command = Command(connection, transaction, """
                 SELECT ad_id, at_utc FROM fingerprint
-                WHERE org_number = $org AND headline_key = $key AND ad_id <> $id AND at_utc >= $from
-                  AND (at_utc < $when OR (at_utc = $when AND ad_id < $id))
+                WHERE org_number = @org AND headline_key = @key AND ad_id <> @id AND at_utc >= @from
+                  AND (at_utc < @when OR (at_utc = @when AND ad_id < @id))
                 ORDER BY at_utc, ad_id LIMIT 1
                 """,
-                ("$org", org), ("$key", key), ("$id", adId), ("$from", Ms(from)), ("$when", Ms(when)));
+                ("@org", org), ("@key", key), ("@id", adId), ("@from", (from)), ("@when", (when)));
             using var reader = command.ExecuteReader();
-            return reader.Read() ? new RepostMatch(reader.GetString(0), FromMs(reader.GetInt64(1))) : null;
+            return reader.Read() ? new RepostMatch(reader.GetString(0), reader.GetFieldValue<DateTimeOffset>(1)) : null;
         };
 
     private static bool ApplyDecision(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
         string id,
         RuleDecision decision,
         int profileVersion,
@@ -196,18 +196,17 @@ public sealed partial class PipelineStore
             Verdict.Duplicate => States.Duplicate,
             _ => States.Filtered,
         };
-        var from = string.Join(", ", onlyFrom.Select((_, i) => $"$from{i}"));
         var parameters = new List<(string, object?)>
         {
-            ("$id", id), ("$state", state), ("$decision", decision.Verdict.ToString().ToLowerInvariant()), ("$rule", decision.Rule),
-            ("$reason", decision.Reason), ("$version", profileVersion), ("$dup", decision.DuplicateOf), ("$now", Ms(now)), ("$seq", seq),
+            ("@id", id), ("@state", state), ("@decision", decision.Verdict.ToString().ToLowerInvariant()), ("@rule", decision.Rule),
+            ("@reason", decision.Reason), ("@version", profileVersion), ("@dup", decision.DuplicateOf), ("@now", (now)), ("@seq", seq),
+            ("@from", onlyFrom.ToArray()),
         };
-        parameters.AddRange(onlyFrom.Select((s, i) => ($"$from{i}", (object?)s)));
         return Execute(connection, transaction, $"""
             UPDATE candidate SET
-                state = $state, state_utc = CASE WHEN state = $state THEN state_utc ELSE $now END,
-                decision = $decision, decision_rule = $rule, decision_reason = $reason, decision_version = $version, duplicate_of = $dup, seq = $seq
-            WHERE ad_id = $id AND state IN ({from})
+                state = @state, state_utc = CASE WHEN state = @state THEN state_utc ELSE @now END,
+                decision = @decision, decision_rule = @rule, decision_reason = @reason, decision_version = @version, duplicate_of = @dup, seq = @seq
+            WHERE ad_id = @id AND state = ANY(@from)
             """, [.. parameters]) == 1;
     }
 
@@ -215,13 +214,13 @@ public sealed partial class PipelineStore
 
     /// <summary>Candidates with known details (or known to have none) published, or first seen, at or after <paramref name="since"/>.</summary>
     public Task<IReadOnlyList<Candidate>> ListDecidableAsync(DateTimeOffset since, CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyList<Candidate>>(connection =>
+        ReadAsync<IReadOnlyList<Candidate>>((connection, transaction) =>
         {
-            using var command = Command(connection, null, $"""
+            using var command = Command(connection, transaction, $"""
                 SELECT {CandidateColumns} FROM candidate
-                WHERE details_status <> 'pending' AND COALESCE(published_utc, first_seen_utc, added_utc) >= $since
+                WHERE details_status <> 'pending' AND COALESCE(published_utc, first_seen_utc, added_utc) >= @since
                 ORDER BY COALESCE(published_utc, first_seen_utc, added_utc), ad_id
-                """, ("$since", Ms(since)));
+                """, ("@since", (since)));
             return ReadCandidates(command);
         }, ct);
 
@@ -233,35 +232,23 @@ public sealed partial class PipelineStore
         DateTimeOffset since,
         Func<Candidate, RepostLookup, RuleDecision> decide,
         CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyList<(Candidate, RuleDecision)>>(connection =>
+        ReadAsync<IReadOnlyList<(Candidate, RuleDecision)>>((connection, transaction) =>
         {
-            using var command = Command(connection, null, $"""
+            using var command = Command(connection, transaction, $"""
                 SELECT {CandidateColumns} FROM candidate
-                WHERE details_status <> 'pending' AND COALESCE(published_utc, first_seen_utc, added_utc) >= $since
+                WHERE details_status <> 'pending' AND COALESCE(published_utc, first_seen_utc, added_utc) >= @since
                 ORDER BY COALESCE(published_utc, first_seen_utc, added_utc), ad_id
-                """, ("$since", Ms(since)));
-            var lookup = Reposts(connection, null);
+                """, ("@since", (since)));
+            var lookup = Reposts(connection, transaction);
             return [.. ReadCandidates(command).Select(c => (c, decide(c, lookup)))];
         }, ct);
 
     /// <summary>Which of these IDs are already candidates.</summary>
     public Task<IReadOnlySet<string>> KnownIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
-        ReadAsync<IReadOnlySet<string>>(connection =>
+        ReadAsync<IReadOnlySet<string>>((connection, transaction) =>
         {
-            var known = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var chunk in ids.Chunk(400))
-            {
-                using var command = connection.CreateCommand();
-                var names = chunk.Select((id, i) =>
-                {
-                    command.Parameters.AddWithValue($"$id{i}", id);
-                    return $"$id{i}";
-                });
-                command.CommandText = $"SELECT ad_id FROM candidate WHERE ad_id IN ({string.Join(", ", names)})";
-                known.UnionWith(ReadStrings(command));
-            }
-
-            return known;
+            using var command = Command(connection, transaction, "SELECT ad_id FROM candidate WHERE ad_id = ANY(@ids)", ("@ids", ids.ToArray()));
+            return ReadStrings(command).ToHashSet(StringComparer.Ordinal);
         }, ct);
 
     /// <summary>
@@ -279,9 +266,9 @@ public sealed partial class PipelineStore
             using var command = Command(connection, transaction, $"""
                 SELECT {CandidateColumns} FROM candidate
                 WHERE details_status <> 'pending' AND state IN ('new', 'filtered', 'duplicate') AND corrected_utc IS NULL
-                  AND COALESCE(published_utc, first_seen_utc, added_utc) >= $since
+                  AND COALESCE(published_utc, first_seen_utc, added_utc) >= @since
                 ORDER BY COALESCE(published_utc, first_seen_utc, added_utc), ad_id
-                """, ("$since", Ms(since)));
+                """, ("@since", (since)));
             var candidates = ReadCandidates(command);
             var lookup = Reposts(connection, transaction);
             var changed = 0;
@@ -308,44 +295,38 @@ public sealed partial class PipelineStore
     // ---- Reading ----------------------------------------------------------------------------------------
 
     public Task<Candidate?> GetAsync(string id, CancellationToken ct = default) =>
-        ReadAsync(connection => ReadCandidate(connection, null, id), ct);
+        ReadAsync((connection, transaction) => ReadCandidate(connection, transaction, id), ct);
 
     /// <summary>
     /// One tab's ads. To review: strongest rating first, then the nearest deadline, then the newest. Other tabs: most
     /// recently changed first.
     /// </summary>
     public Task<IReadOnlyList<Candidate>> ListTabAsync(string tab, int limit, int offset, CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyList<Candidate>>(connection =>
+        ReadAsync<IReadOnlyList<Candidate>>((connection, transaction) =>
         {
             var states = States.Tabs[tab];
             var order = tab is "review" or "progress"
                 ? """
                   CASE rating WHEN 'strong' THEN 0 WHEN 'possible' THEN 1 WHEN 'no' THEN 3 ELSE 2 END,
                   CASE WHEN unpublished_utc IS NULL THEN 0 ELSE 1 END,
-                  COALESCE(deadline_utc, last_publication_utc, 9223372036854775807), published_utc DESC, ad_id DESC
+                  COALESCE(deadline_utc, last_publication_utc) NULLS LAST, published_utc DESC NULLS LAST, ad_id DESC
                   """
                 : "state_utc DESC, ad_id DESC";
-            using var command = connection.CreateCommand();
-            var names = states.Select((s, i) =>
-            {
-                command.Parameters.AddWithValue($"$s{i}", s);
-                return $"$s{i}";
-            });
-            command.CommandText = $"SELECT {CandidateColumns} FROM candidate WHERE state IN ({string.Join(", ", names)}) ORDER BY {order} LIMIT $limit OFFSET $offset";
-            command.Parameters.AddWithValue("$limit", limit);
-            command.Parameters.AddWithValue("$offset", offset);
+            using var command = Command(connection, transaction,
+                $"SELECT {CandidateColumns} FROM candidate WHERE state = ANY(@states) ORDER BY {order} LIMIT @limit OFFSET @offset",
+                ("@states", states), ("@limit", limit), ("@offset", offset));
             return ReadCandidates(command);
         }, ct);
 
     public Task<IReadOnlyDictionary<string, int>> CountStatesAsync(CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyDictionary<string, int>>(connection =>
+        ReadAsync<IReadOnlyDictionary<string, int>>((connection, transaction) =>
         {
-            using var command = Command(connection, null, "SELECT state, COUNT(*) FROM candidate GROUP BY state");
+            using var command = Command(connection, transaction, "SELECT state, COUNT(*) FROM candidate GROUP BY state");
             using var reader = command.ExecuteReader();
             var counts = States.All.ToDictionary(s => s, _ => 0, StringComparer.Ordinal);
             while (reader.Read())
             {
-                counts[reader.GetString(0)] = reader.GetInt32(1);
+                counts[reader.GetString(0)] = (int)reader.GetInt64(1);
             }
 
             return counts;
@@ -353,7 +334,7 @@ public sealed partial class PipelineStore
 
     /// <summary>Occupation fields, groups, employment types and durations seen in recent candidates, with how many ads had each.</summary>
     public Task<IReadOnlyDictionary<string, IReadOnlyList<(Concept Concept, int Count)>>> ObservedConceptsAsync(DateTimeOffset since, CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyDictionary<string, IReadOnlyList<(Concept, int)>>>(connection =>
+        ReadAsync<IReadOnlyDictionary<string, IReadOnlyList<(Concept, int)>>>((connection, transaction) =>
         {
             var result = new Dictionary<string, IReadOnlyList<(Concept, int)>>(StringComparer.Ordinal);
             foreach (var (key, id, label) in new[]
@@ -362,16 +343,16 @@ public sealed partial class PipelineStore
                 ("employmentTypes", "employment_type_id", "employment_type_label"), ("durations", "duration_id", "duration_label"),
             })
             {
-                using var command = Command(connection, null, $"""
+                using var command = Command(connection, transaction, $"""
                     SELECT {id}, MAX({label}), COUNT(*) FROM candidate
-                    WHERE {id} IS NOT NULL AND COALESCE(published_utc, first_seen_utc, added_utc) >= $since
+                    WHERE {id} IS NOT NULL AND COALESCE(published_utc, first_seen_utc, added_utc) >= @since
                     GROUP BY {id} ORDER BY COUNT(*) DESC, MAX({label}) LIMIT 500
-                    """, ("$since", Ms(since)));
+                    """, ("@since", (since)));
                 using var reader = command.ExecuteReader();
                 var list = new List<(Concept, int)>();
                 while (reader.Read())
                 {
-                    list.Add((new Concept(reader.GetString(0), reader.IsDBNull(1) ? reader.GetString(0) : reader.GetString(1)), reader.GetInt32(2)));
+                    list.Add((new Concept(reader.GetString(0), reader.IsDBNull(1) ? reader.GetString(0) : reader.GetString(1)), (int)reader.GetInt64(2)));
                 }
 
                 result[key] = list;
@@ -386,7 +367,7 @@ public sealed partial class PipelineStore
     public Task<ActionResult> ActAsync(string id, string action, int profileVersion, DateTimeOffset now, CancellationToken ct = default) =>
         WriteAsync((connection, transaction) => Act(connection, transaction, id, action, now, profileVersion), ct);
 
-    private static ActionResult Act(SqliteConnection connection, SqliteTransaction transaction, string id, string action, DateTimeOffset now, int profileVersion = 0)
+    private static ActionResult Act(NpgsqlConnection connection, NpgsqlTransaction transaction, string id, string action, DateTimeOffset now, int profileVersion = 0)
     {
         if (ReadCandidate(connection, transaction, id) is not { } c)
         {
@@ -435,14 +416,14 @@ public sealed partial class PipelineStore
                     return ActionResult.NotAllowed;
                 }
 
-                Move(connection, transaction, id, States.Applied, c.State, now, seq, "applied_utc = $now");
+                Move(connection, transaction, id, States.Applied, c.State, now, seq, "applied_utc = @now");
                 Execute(connection, transaction, """
                     INSERT INTO applied_log (ad_id, applied_utc, headline, employer, url, folder, rating, seq)
-                    VALUES ($id, $now, $headline, $employer, $url, $folder, $rating, $seq)
+                    VALUES (@id, @now, @headline, @employer, @url, @folder, @rating, @seq)
                     ON CONFLICT (ad_id) DO UPDATE SET applied_utc = excluded.applied_utc, folder = excluded.folder, seq = excluded.seq
                     """,
-                    ("$id", id), ("$now", Ms(now)), ("$headline", c.Headline), ("$employer", c.Employer), ("$url", c.Url),
-                    ("$folder", c.DocFolder), ("$rating", c.Rating), ("$seq", seq));
+                    ("@id", id), ("@now", (now)), ("@headline", c.Headline), ("@employer", c.Employer), ("@url", c.Url),
+                    ("@folder", c.DocFolder), ("@rating", c.Rating), ("@seq", seq));
                 return ActionResult.Done;
 
             case "keep":
@@ -453,11 +434,11 @@ public sealed partial class PipelineStore
 
                 Execute(connection, transaction, """
                     INSERT INTO correction (ad_id, created_utc, rule, reason, headline, employer, profile_version, seq)
-                    VALUES ($id, $now, $rule, $reason, $headline, $employer, $version, $seq)
+                    VALUES (@id, @now, @rule, @reason, @headline, @employer, @version, @seq)
                     """,
-                    ("$id", id), ("$now", Ms(now)), ("$rule", c.DecisionRule), ("$reason", c.DecisionReason), ("$headline", c.Headline),
-                    ("$employer", c.Employer), ("$version", c.DecisionVersion ?? profileVersion), ("$seq", seq));
-                Move(connection, transaction, id, States.New, c.State, now, seq, "corrected_utc = $now");
+                    ("@id", id), ("@now", (now)), ("@rule", c.DecisionRule), ("@reason", c.DecisionReason), ("@headline", c.Headline),
+                    ("@employer", c.Employer), ("@version", c.DecisionVersion ?? profileVersion), ("@seq", seq));
+                Move(connection, transaction, id, States.New, c.State, now, seq, "corrected_utc = @now");
                 return ActionResult.Done;
 
             case "retry":
@@ -466,7 +447,7 @@ public sealed partial class PipelineStore
                     return ActionResult.NotAllowed;
                 }
 
-                Execute(connection, transaction, "UPDATE candidate SET doc_status = NULL, seq = $seq WHERE ad_id = $id", ("$id", id), ("$seq", seq));
+                Execute(connection, transaction, "UPDATE candidate SET doc_status = NULL, seq = @seq WHERE ad_id = @id", ("@id", id), ("@seq", seq));
                 return ActionResult.Done;
 
             case "undo":
@@ -485,20 +466,20 @@ public sealed partial class PipelineStore
 
                 if (c.State == States.Applied)
                 {
-                    Execute(connection, transaction, "DELETE FROM applied_log WHERE ad_id = $id", ("$id", id));
+                    Execute(connection, transaction, "DELETE FROM applied_log WHERE ad_id = @id", ("@id", id));
                 }
 
                 if (c.CorrectedUtc is not null && back is States.Filtered or States.Duplicate)
                 {
-                    Execute(connection, transaction, "DELETE FROM correction WHERE ad_id = $id AND created_utc = $at", ("$id", id), ("$at", Ms(c.CorrectedUtc)));
-                    Execute(connection, transaction, "UPDATE candidate SET corrected_utc = NULL WHERE ad_id = $id", ("$id", id));
+                    Execute(connection, transaction, "DELETE FROM correction WHERE ad_id = @id AND created_utc = @at", ("@id", id), ("@at", (c.CorrectedUtc)));
+                    Execute(connection, transaction, "UPDATE candidate SET corrected_utc = NULL WHERE ad_id = @id", ("@id", id));
                 }
 
                 Execute(connection, transaction, """
-                    UPDATE candidate SET state = $back, state_utc = $now, undo_state = NULL, seq = $seq,
-                        applied_utc = CASE WHEN $back = 'applied' THEN applied_utc ELSE NULL END
-                    WHERE ad_id = $id
-                    """, ("$id", id), ("$back", back), ("$now", Ms(now)), ("$seq", seq));
+                    UPDATE candidate SET state = @back, state_utc = @now, undo_state = NULL, seq = @seq,
+                        applied_utc = CASE WHEN @back = 'applied' THEN applied_utc ELSE NULL END
+                    WHERE ad_id = @id
+                    """, ("@id", id), ("@back", back), ("@now", (now)), ("@seq", seq));
                 return ActionResult.Done;
 
             default:
@@ -506,20 +487,20 @@ public sealed partial class PipelineStore
         }
     }
 
-    private static void Move(SqliteConnection connection, SqliteTransaction transaction, string id, string to, string from, DateTimeOffset now, long seq, string? extra = null) =>
+    private static void Move(NpgsqlConnection connection, NpgsqlTransaction transaction, string id, string to, string from, DateTimeOffset now, long seq, string? extra = null) =>
         Execute(connection, transaction, $"""
-            UPDATE candidate SET state = $to, state_utc = $now, undo_state = $from, lease_until_utc = NULL, lease_state = NULL, lease_claim = NULL,
-                seq = $seq{(extra is null ? string.Empty : ", " + extra)}
-            WHERE ad_id = $id
-            """, ("$id", id), ("$to", to), ("$from", from), ("$now", Ms(now)), ("$seq", seq));
+            UPDATE candidate SET state = @to, state_utc = @now, undo_state = @from, lease_until_utc = NULL, lease_state = NULL, lease_claim = NULL,
+                acted_utc = COALESCE(acted_utc, @now), seq = @seq{(extra is null ? string.Empty : ", " + extra)}
+            WHERE ad_id = @id
+            """, ("@id", id), ("@to", to), ("@from", from), ("@now", (now)), ("@seq", seq));
 
     // ---- Publication ------------------------------------------------------------------------------------
 
     /// <summary>Candidates someone may still act on, for the "no longer published" check.</summary>
     public Task<IReadOnlyList<string>> ListOpenIdsAsync(CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyList<string>>(connection =>
+        ReadAsync<IReadOnlyList<string>>((connection, transaction) =>
         {
-            using var command = Command(connection, null,
+            using var command = Command(connection, transaction,
                 "SELECT ad_id FROM candidate WHERE state IN ('pending', 'new', 'triaging', 'shortlisted', 'approved', 'generating', 'ready')");
             return ReadStrings(command);
         }, ct);
@@ -532,8 +513,8 @@ public sealed partial class PipelineStore
             foreach (var id in open)
             {
                 changed += published.Contains(id)
-                    ? Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = NULL WHERE ad_id = $id AND unpublished_utc IS NOT NULL", ("$id", id))
-                    : Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = $now WHERE ad_id = $id AND unpublished_utc IS NULL", ("$id", id), ("$now", Ms(now)));
+                    ? Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = NULL WHERE ad_id = @id AND unpublished_utc IS NOT NULL", ("@id", id))
+                    : Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = @now WHERE ad_id = @id AND unpublished_utc IS NULL", ("@id", id), ("@now", (now)));
             }
 
             return changed;
@@ -541,13 +522,13 @@ public sealed partial class PipelineStore
 
     // ---- Row mapping ------------------------------------------------------------------------------------
 
-    internal static Candidate? ReadCandidate(SqliteConnection connection, SqliteTransaction? transaction, string id)
+    internal static Candidate? ReadCandidate(NpgsqlConnection connection, NpgsqlTransaction? transaction, string id)
     {
-        using var command = Command(connection, transaction, $"SELECT {CandidateColumns} FROM candidate WHERE ad_id = $id", ("$id", id));
+        using var command = Command(connection, transaction, $"SELECT {CandidateColumns} FROM candidate WHERE ad_id = @id", ("@id", id));
         return ReadCandidates(command).FirstOrDefault();
     }
 
-    internal static List<Candidate> ReadCandidates(SqliteCommand command)
+    internal static List<Candidate> ReadCandidates(NpgsqlCommand command)
     {
         var list = new List<Candidate>();
         using var r = command.ExecuteReader();
@@ -557,7 +538,7 @@ public sealed partial class PipelineStore
             {
                 Id = r.GetString(0),
                 Origin = r.GetString(1),
-                AddedUtc = FromMs(r.GetInt64(2)),
+                AddedUtc = Time(r, 2)!.Value,
                 FirstSeenUtc = Time(r, 3),
                 PublishedUtc = Time(r, 4),
                 LastPublicationUtc = Time(r, 5),
@@ -577,15 +558,15 @@ public sealed partial class PipelineStore
                 OccupationField = ConceptAt(r, 21),
                 EmploymentType = ConceptAt(r, 23),
                 Duration = ConceptAt(r, 25),
-                DrivingLicenceRequired = r.IsDBNull(27) ? null : r.GetInt64(27) == 1,
-                ExperienceRequired = r.IsDBNull(28) ? null : r.GetInt64(28) == 1,
+                DrivingLicenceRequired = r.IsDBNull(27) ? null : r.GetBoolean(27),
+                ExperienceRequired = r.IsDBNull(28) ? null : r.GetBoolean(28),
                 Description = Text(r, 29),
                 Requirements = Text(r, 30) is { } requirements ? JsonSerializer.Deserialize<List<AdRequirement>>(requirements, StoredJson) ?? [] : [],
                 TextDroppedUtc = Time(r, 31),
                 DetailsStatus = r.GetString(32),
                 DetailsAttempts = r.GetInt32(33),
                 State = r.GetString(34),
-                StateUtc = FromMs(r.GetInt64(35)),
+                StateUtc = Time(r, 35)!.Value,
                 LeaseUntilUtc = Time(r, 36),
                 UndoState = Text(r, 37),
                 Decision = Text(r, 38),
@@ -605,13 +586,14 @@ public sealed partial class PipelineStore
                 AppliedUtc = Time(r, 52),
                 UnpublishedUtc = Time(r, 53),
                 Seq = r.GetInt64(54),
+                ActedUtc = Time(r, 55),
             });
         }
 
         return list;
     }
 
-    internal static List<string> ReadStrings(SqliteCommand command)
+    internal static List<string> ReadStrings(NpgsqlCommand command)
     {
         var list = new List<string>();
         using var reader = command.ExecuteReader();
@@ -623,20 +605,7 @@ public sealed partial class PipelineStore
         return list;
     }
 
-    private static string? Text(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
-
-    private static DateTimeOffset? Time(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : FromMs(r.GetInt64(i));
-
-    private static Concept? ConceptAt(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : new Concept(r.GetString(i), Text(r, i + 1) ?? r.GetString(i));
-
-    private static object? Bool(bool? value) => value switch
-    {
-        true => 1,
-        false => 0,
-        _ => null,
-    };
+    private static Concept? ConceptAt(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : new Concept(r.GetString(i), Text(r, i + 1) ?? r.GetString(i));
 
     internal static string? Cap(string? text, int max) => text is not null && text.Length > max ? text[..max] : text;
-
-    internal static string Invariant(long value) => value.ToString(CultureInfo.InvariantCulture);
 }

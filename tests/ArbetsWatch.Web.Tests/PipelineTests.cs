@@ -90,6 +90,22 @@ public sealed class PipelineTests
     }
 
     [Fact]
+    public async Task A_poll_that_lands_before_the_feeders_first_look_still_counts_as_new()
+    {
+        await using var h = new PipelineHarness();
+        h.Time.Now = T0.AddMinutes(-30);
+        await h.SaveProfileAsync(GothenburgProfile);
+        h.Time.Now = T0;
+        await h.BaselineAsync(Ad("100"), Ad("101"));
+        h.Time.Advance(TimeSpan.FromMinutes(5));
+        await h.ArriveAsync(Ad("200")); // moves the cache's "last success" past the snapshot
+
+        Assert.Equal(1, await h.Service.FeedAsync());
+        Assert.NotNull(await h.Store.GetAsync("200"));
+        Assert.Null(await h.Store.GetAsync("100"));
+    }
+
+    [Fact]
     public async Task A_sighting_stamped_just_before_the_cursor_is_still_fed()
     {
         await using var h = await StartedAsync();
@@ -458,22 +474,24 @@ public sealed class PipelineTests
     }
 
     [Fact]
-    public async Task Clear_now_with_consent_removes_unexported_rows_too_and_ad_text_goes_first()
+    public async Task Ads_the_owner_acted_on_are_kept_whole_for_good_and_only_untouched_ads_are_pruned()
     {
-        await using var h = await WithArrivalsAsync(null, "995", "996");
+        await using var h = await WithArrivalsAsync(null, "995", "996", "997", "998");
         await h.Store.ActAsync("995", "skip", 1, h.Time.Now);
         await h.Store.ActAsync("996", "applied", 1, h.Time.Now);
-        h.Time.Advance(TimeSpan.FromDays(15));
+        await h.Store.ActAsync("997", "prepare", 1, h.Time.Now);
+        await h.Store.MarkPublicationAsync(["995", "996", "997", "998"], new HashSet<string>(), h.Time.Now);
+        h.Time.Advance(TimeSpan.FromDays(400));
 
-        var textOnly = await h.Store.PruneAsync(new RetentionPolicy(), h.Time.Now, includeUnexported: false);
-        Assert.Equal(2, textOnly.TextsDropped);
-        Assert.Null((await h.GetAsync("996")).Description);
+        var done = await h.Store.PruneAsync(new RetentionPolicy(), h.Time.Now, includeUnexported: true);
+        Assert.Equal((0, 1), (done.DroppedRows, done.UnpublishedRows));
+        Assert.Null(await h.Store.GetAsync("998")); // never acted on, unpublished long ago
+        foreach (var id in new[] { "995", "996", "997" })
+        {
+            Assert.NotNull((await h.GetAsync(id)).Description);
+        }
 
-        h.Time.Advance(TimeSpan.FromDays(20));
-        await h.Store.PruneAsync(new RetentionPolicy(), h.Time.Now, includeUnexported: true);
-        Assert.Null(await h.Store.GetAsync("995"));
-        Assert.NotNull(await h.Store.GetAsync("996")); // applied rows stay 180 days
-        Assert.Equal(1, (await h.Store.CountRowsAsync())["applied"]);
+        Assert.Equal((3, 1), ((await h.Store.CountRowsAsync())["actedOn"], (await h.Store.CountRowsAsync())["applied"]));
     }
 
     [Fact]
@@ -487,7 +505,7 @@ public sealed class PipelineTests
         long seq;
         await using (var file = File.Create(zipPath))
         {
-            (seq, _) = await PipelineExport.WriteAsync(file, h.Store, h.Layout, "test", h.Time.Now, CancellationToken.None);
+            (seq, _) = await PipelineExport.WriteAsync(file, h.Store, "test", h.Time.Now, CancellationToken.None);
         }
 
         Assert.Equal((await h.Store.ExportMarkAsync()).Seq, seq);
@@ -495,7 +513,7 @@ public sealed class PipelineTests
         {
             var manifest = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open()).RootElement;
             Assert.Equal(PipelineExport.Format, manifest.GetProperty("format").GetString());
-            Assert.Equal(6, manifest.GetProperty("files").GetArrayLength());
+            Assert.Equal(PipelineExport.Tables.Length + 5, manifest.GetProperty("files").GetArrayLength());
             using var csv = new StreamReader(zip.GetEntry("candidates.csv")!.Open());
             var text = await csv.ReadToEndAsync();
             Assert.Contains("Fits well", text, StringComparison.Ordinal);
@@ -503,11 +521,11 @@ public sealed class PipelineTests
             Assert.True(WatchProfile.TryParse(new StreamReader(zip.GetEntry("profile.json")!.Open()).ReadToEnd(), Places, out _, out _));
         }
 
-        var fresh = new StorageLayout(Path.Combine(h.Layout.DataDirectory, "fresh"));
-        Assert.Null(await PipelineExport.RestoreAsync(zipPath, fresh));
-        Assert.NotNull(await PipelineExport.RestoreAsync(zipPath, fresh)); // not into an existing one
+        using var restored = PipelineStore.Open(h.Database.AdminConnectionString, h.Database.NewSchema());
+        Assert.Null(await PipelineExport.RestoreAsync(zipPath, restored));
+        Assert.Contains("empty schema", await PipelineExport.RestoreAsync(zipPath, restored), StringComparison.Ordinal); // not twice
+        Assert.Contains("empty schema", await PipelineExport.RestoreAsync(zipPath, h.Store), StringComparison.Ordinal);
 
-        using var restored = PipelineStore.Open(fresh.PipelineDatabase);
         var strong = Assert.IsType<Candidate>(await restored.GetAsync("1100"));
         Assert.Equal((States.Shortlisted, "Fits well"), (strong.State, strong.RatingReason));
         Assert.Equal(1, (await restored.CountRowsAsync())["applied"]);
@@ -523,7 +541,7 @@ public sealed class PipelineTests
         var zipPath = Path.Combine(h.Layout.DataDirectory, "export.zip");
         await using (var file = File.Create(zipPath))
         {
-            await PipelineExport.WriteAsync(file, h.Store, h.Layout, "test", h.Time.Now, CancellationToken.None);
+            await PipelineExport.WriteAsync(file, h.Store, "test", h.Time.Now, CancellationToken.None);
         }
 
         using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Update))
@@ -533,9 +551,10 @@ public sealed class PipelineTests
             await writer.WriteAsync("tampered");
         }
 
-        var fresh = new StorageLayout(Path.Combine(h.Layout.DataDirectory, "fresh"));
+        using var fresh = PipelineStore.Open(h.Database.AdminConnectionString, h.Database.NewSchema());
         Assert.Contains("checksum", await PipelineExport.RestoreAsync(zipPath, fresh), StringComparison.Ordinal);
-        Assert.False(File.Exists(fresh.PipelineDatabase));
+        Assert.Equal(0, (await fresh.CountRowsAsync())["candidates"]);
+        Assert.Null(await fresh.GetProfileAsync());
     }
 
     [Theory]

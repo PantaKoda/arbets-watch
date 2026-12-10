@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace ArbetsWatch.Web.Pipeline;
 
@@ -12,8 +12,8 @@ public sealed partial class PipelineStore
     private static readonly TimeSpan ClaimRetention = TimeSpan.FromDays(2);
 
     public Task<RetentionPolicy> GetRetentionAsync(CancellationToken ct = default) =>
-        ReadAsync(connection =>
-            GetMeta(connection, null, MetaKeys.Retention) is { } json && JsonSerializer.Deserialize<RetentionPolicy>(json, StoredJson) is { IsValid: true } policy
+        ReadAsync((connection, transaction) =>
+            GetMeta(connection, transaction, MetaKeys.Retention) is { } json && JsonSerializer.Deserialize<RetentionPolicy>(json, StoredJson) is { IsValid: true } policy
                 ? policy
                 : new RetentionPolicy(), ct);
 
@@ -27,13 +27,15 @@ public sealed partial class PipelineStore
 
     /// <summary>The newest change number and when an export that covered it completed (null: never).</summary>
     public Task<(long Seq, long ExportedSeq, DateTimeOffset? ExportedUtc, long? ExportBytes)> ExportMarkAsync(CancellationToken ct = default) =>
-        ReadAsync(connection =>
-        {
-            var seq = ParseLong(GetMeta(connection, null, MetaKeys.Seq)) ?? 0;
-            var exported = ParseLong(GetMeta(connection, null, MetaKeys.ExportSeq)) ?? 0;
-            var at = ParseLong(GetMeta(connection, null, MetaKeys.ExportUtc));
-            return (seq, exported, at is { } ms ? FromMs(ms) : (DateTimeOffset?)null, ParseLong(GetMeta(connection, null, MetaKeys.ExportBytes)));
-        }, ct);
+        ReadAsync((connection, transaction) => ExportMark(connection, transaction), ct);
+
+    internal static (long Seq, long ExportedSeq, DateTimeOffset? ExportedUtc, long? ExportBytes) ExportMark(NpgsqlConnection connection, NpgsqlTransaction transaction)
+    {
+        var seq = ParseLong(GetMeta(connection, transaction, MetaKeys.Seq)) ?? 0;
+        var exported = ParseLong(GetMeta(connection, transaction, MetaKeys.ExportSeq)) ?? 0;
+        var at = ParseLong(GetMeta(connection, transaction, MetaKeys.ExportUtc));
+        return (seq, exported, at is { } ms ? FromMs(ms) : null, ParseLong(GetMeta(connection, transaction, MetaKeys.ExportBytes)));
+    }
 
     /// <summary>An export that covered every change up to <paramref name="seq"/> was delivered completely.</summary>
     public Task MarkExportedAsync(long seq, long bytes, DateTimeOffset now, CancellationToken ct = default) =>
@@ -47,16 +49,16 @@ public sealed partial class PipelineStore
         }, ct);
 
     /// <summary>
-    /// What <see cref="PruneAsync"/> would remove now. Rows changed since the last completed export are held back unless
-    /// <paramref name="includeUnexported"/>; <see cref="PrunePlan.HeldBackUnexported"/> counts them.
+    /// What <see cref="PruneAsync"/> would remove now. Only ads the owner never acted on are ever removed; rows changed
+    /// since the last completed export are held back unless <paramref name="includeUnexported"/>, and
+    /// <see cref="PrunePlan.HeldBackUnexported"/> counts them.
     /// </summary>
     public Task<PrunePlan> PlanPruneAsync(RetentionPolicy policy, DateTimeOffset now, bool includeUnexported, CancellationToken ct = default) =>
-        ReadAsync(connection => Plan(connection, null, policy, now, includeUnexported), ct);
+        ReadAsync((connection, transaction) => Plan(connection, transaction, policy, now, includeUnexported), ct);
 
-    /// <summary>Removes what the plan lists, in one transaction, then gives the space back to the file system.</summary>
-    public async Task<PrunePlan> PruneAsync(RetentionPolicy policy, DateTimeOffset now, bool includeUnexported, CancellationToken ct = default)
-    {
-        var done = await WriteAsync((connection, transaction) =>
+    /// <summary>Removes what the plan lists, in one transaction. Postgres hands the space back by itself (autovacuum).</summary>
+    public Task<PrunePlan> PruneAsync(RetentionPolicy policy, DateTimeOffset now, bool includeUnexported, CancellationToken ct = default) =>
+        WriteAsync((connection, transaction) =>
         {
             var plan = Plan(connection, transaction, policy, now, includeUnexported);
             var (gate, parameters) = Gate(connection, transaction, policy, now, includeUnexported);
@@ -65,33 +67,23 @@ public sealed partial class PipelineStore
                 Execute(connection, transaction, $"DELETE FROM candidate WHERE ({predicate}){gate}", parameters);
             }
 
-            Execute(connection, transaction, $"""
-                UPDATE candidate SET description = NULL, requirements = NULL, text_dropped_utc = $now
-                WHERE ({TextPredicate})
-                """, parameters);
-            Execute(connection, transaction, $"DELETE FROM correction WHERE created_utc < $correctionBefore{gate}", parameters);
-            Execute(connection, transaction, "DELETE FROM fingerprint WHERE at_utc < $fingerprintBefore", parameters);
-            Execute(connection, transaction, "DELETE FROM claim WHERE created_utc < $claimBefore", parameters);
+            Execute(connection, transaction, "DELETE FROM fingerprint WHERE at_utc < @fingerprintBefore", parameters);
+            Execute(connection, transaction, "DELETE FROM claim WHERE created_utc < @claimBefore", parameters);
             SetMeta(connection, transaction, MetaKeys.LastPruneUtc, Invariant(Ms(now)));
             return plan;
-        }, ct).ConfigureAwait(false);
+        }, ct);
 
-        await ReclaimSpaceAsync(ct).ConfigureAwait(false);
-        return done;
-    }
-
-    private const string TextPredicate =
-        "description IS NOT NULL AND state IN ('rejected', 'skipped', 'ready', 'applied') AND state_utc < $textBefore";
-
+    /// <summary>
+    /// The two kinds of row that go: ads the rules dropped, and ads that sat in To review untouched until they were no
+    /// longer published. Anything the owner acted on (prepare, skip, applied, keep, a history entry) is the data set and stays.
+    /// </summary>
     private static IEnumerable<(string Name, string Predicate)> RowClasses() =>
     [
-        ("dropped", "state IN ('filtered', 'duplicate') AND state_utc < $droppedBefore"),
-        ("rejected", "state IN ('rejected', 'skipped') AND state_utc < $rejectedBefore"),
-        ("unpublished", "state IN ('pending', 'new', 'shortlisted') AND unpublished_utc < $unpublishedBefore"),
-        ("applied", "state = 'applied' AND state_utc < $appliedBefore"),
+        ("dropped", "acted_utc IS NULL AND state IN ('filtered', 'duplicate') AND state_utc < @droppedBefore"),
+        ("unpublished", "acted_utc IS NULL AND state IN ('pending', 'new', 'shortlisted', 'rejected') AND unpublished_utc < @unpublishedBefore"),
     ];
 
-    private static PrunePlan Plan(SqliteConnection connection, SqliteTransaction? transaction, RetentionPolicy policy, DateTimeOffset now, bool includeUnexported)
+    private static PrunePlan Plan(NpgsqlConnection connection, NpgsqlTransaction transaction, RetentionPolicy policy, DateTimeOffset now, bool includeUnexported)
     {
         var (gate, parameters) = Gate(connection, transaction, policy, now, includeUnexported);
         var rows = RowClasses().ToDictionary(c => c.Name, c => (int)Count(connection, transaction, $"SELECT COUNT(*) FROM candidate WHERE ({c.Predicate}){gate}", parameters));
@@ -99,53 +91,46 @@ public sealed partial class PipelineStore
         if (!includeUnexported)
         {
             var all = RowClasses().Select(c => $"({c.Predicate})");
-            heldBack = (int)Count(connection, transaction, $"SELECT COUNT(*) FROM candidate WHERE ({string.Join(" OR ", all)}) AND seq > $exportSeq", parameters) +
-                       (int)Count(connection, transaction, "SELECT COUNT(*) FROM correction WHERE created_utc < $correctionBefore AND seq > $exportSeq", parameters);
+            heldBack = (int)Count(connection, transaction, $"SELECT COUNT(*) FROM candidate WHERE ({string.Join(" OR ", all)}) AND seq > @exportSeq", parameters);
         }
 
         return new PrunePlan(
             rows["dropped"],
-            rows["rejected"],
             rows["unpublished"],
-            rows["applied"],
-            (int)Count(connection, transaction, $"SELECT COUNT(*) FROM candidate WHERE {TextPredicate}", parameters),
-            (int)Count(connection, transaction, $"SELECT COUNT(*) FROM correction WHERE created_utc < $correctionBefore{gate}", parameters),
-            (int)Count(connection, transaction, "SELECT COUNT(*) FROM fingerprint WHERE at_utc < $fingerprintBefore", parameters),
+            (int)Count(connection, transaction, "SELECT COUNT(*) FROM fingerprint WHERE at_utc < @fingerprintBefore", parameters),
             heldBack);
     }
 
     private static (string Gate, (string, object?)[] Parameters) Gate(
-        SqliteConnection connection, SqliteTransaction? transaction, RetentionPolicy policy, DateTimeOffset now, bool includeUnexported)
+        NpgsqlConnection connection, NpgsqlTransaction transaction, RetentionPolicy policy, DateTimeOffset now, bool includeUnexported)
     {
         var exportSeq = ParseLong(GetMeta(connection, transaction, MetaKeys.ExportSeq)) ?? 0;
         (string, object?)[] parameters =
         [
-            ("$now", Ms(now)),
-            ("$exportSeq", exportSeq),
-            ("$droppedBefore", Ms(now.AddDays(-policy.DroppedDays))),
-            ("$rejectedBefore", Ms(now.AddDays(-policy.RejectedDays))),
-            ("$unpublishedBefore", Ms(now.AddDays(-policy.UnpublishedDays))),
-            ("$appliedBefore", Ms(now.AddDays(-policy.AppliedRowDays))),
-            ("$textBefore", Ms(now.AddDays(-policy.TextDays))),
-            ("$correctionBefore", Ms(now.AddDays(-policy.CorrectionDays))),
-            ("$fingerprintBefore", Ms(now - FingerprintRetention)),
-            ("$claimBefore", Ms(now - ClaimRetention)),
+            ("@exportSeq", exportSeq),
+            ("@droppedBefore", now.AddDays(-policy.DroppedDays)),
+            ("@unpublishedBefore", now.AddDays(-policy.UnpublishedDays)),
+            ("@fingerprintBefore", now - FingerprintRetention),
+            ("@claimBefore", now - ClaimRetention),
         ];
-        return (includeUnexported ? string.Empty : " AND seq <= $exportSeq", parameters);
+        return (includeUnexported ? string.Empty : " AND seq <= @exportSeq", parameters);
     }
 
     /// <summary>Row counts per table, for the storage screen.</summary>
     public Task<IReadOnlyDictionary<string, long>> CountRowsAsync(CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyDictionary<string, long>>(connection => new Dictionary<string, long>(StringComparer.Ordinal)
+        ReadAsync<IReadOnlyDictionary<string, long>>((connection, transaction) => new Dictionary<string, long>(StringComparer.Ordinal)
         {
-            ["candidates"] = Count(connection, null, "SELECT COUNT(*) FROM candidate"),
-            ["withText"] = Count(connection, null, "SELECT COUNT(*) FROM candidate WHERE description IS NOT NULL"),
-            ["applied"] = Count(connection, null, "SELECT COUNT(*) FROM applied_log"),
-            ["corrections"] = Count(connection, null, "SELECT COUNT(*) FROM correction"),
-            ["fingerprints"] = Count(connection, null, "SELECT COUNT(*) FROM fingerprint"),
-            ["profileVersions"] = Count(connection, null, "SELECT COUNT(*) FROM profile_version"),
+            ["candidates"] = Count(connection, transaction, "SELECT COUNT(*) FROM candidate"),
+            ["actedOn"] = Count(connection, transaction, "SELECT COUNT(*) FROM candidate WHERE acted_utc IS NOT NULL"),
+            ["withText"] = Count(connection, transaction, "SELECT COUNT(*) FROM candidate WHERE description IS NOT NULL"),
+            ["applied"] = Count(connection, transaction, "SELECT COUNT(*) FROM applied_log"),
+            ["corrections"] = Count(connection, transaction, "SELECT COUNT(*) FROM correction"),
+            ["fingerprints"] = Count(connection, transaction, "SELECT COUNT(*) FROM fingerprint"),
+            ["profileVersions"] = Count(connection, transaction, "SELECT COUNT(*) FROM profile_version"),
         }, ct);
 
-    private static long? ParseLong(string? text) =>
+    internal static long? ParseLong(string? text) =>
         long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    internal static string Invariant(long value) => value.ToString(CultureInfo.InvariantCulture);
 }

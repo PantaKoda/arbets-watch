@@ -149,6 +149,9 @@ public sealed record Candidate
 
     public long Seq { get; init; }
 
+    /// <summary>When the owner first acted on this ad (prepare, skip, applied, keep). Such ads are kept for good.</summary>
+    public DateTimeOffset? ActedUtc { get; init; }
+
     /// <summary>What the rules see; facts only when JobSearch answered.</summary>
     public RuleInput ToRuleInput() => new()
     {
@@ -230,35 +233,23 @@ public sealed record RatingInput(string Id, string Verdict, string Reason, IRead
 
 public sealed record ItemResult(string Id, string Result);
 
-/// <summary>How long each class of data is kept (days). App policy; docs/pipeline.md, "Retention".</summary>
+/// <summary>
+/// How long ads the owner never acted on are kept (days). Ads acted on are the data set and are never pruned. App
+/// policy; docs/pipeline.md, "Retention".
+/// </summary>
 public sealed record RetentionPolicy
 {
+    /// <summary>Ads the rules dropped (filtered out, reposts).</summary>
     public int DroppedDays { get; init; } = 30;
 
-    public int RejectedDays { get; init; } = 30;
-
+    /// <summary>Ads left untouched in To review after they stopped being published.</summary>
     public int UnpublishedDays { get; init; } = 30;
 
-    public int TextDays { get; init; } = 14;
-
-    public int AppliedRowDays { get; init; } = 180;
-
-    public int CorrectionDays { get; init; } = 365;
-
-    public bool IsValid =>
-        new[] { DroppedDays, RejectedDays, UnpublishedDays, TextDays, AppliedRowDays, CorrectionDays }.All(d => d is >= 1 and <= 3650);
+    public bool IsValid => DroppedDays is >= 1 and <= 3650 && UnpublishedDays is >= 1 and <= 3650;
 }
 
-/// <summary>What a prune would delete (or did), per class.</summary>
-public sealed record PrunePlan(
-    int DroppedRows,
-    int RejectedRows,
-    int UnpublishedRows,
-    int AppliedRows,
-    int TextsDropped,
-    int Corrections,
-    int Fingerprints,
-    int HeldBackUnexported)
+/// <summary>What a prune would delete (or did).</summary>
+public sealed record PrunePlan(int DroppedRows, int UnpublishedRows, int Fingerprints, int HeldBackUnexported)
 {
-    public int Total => DroppedRows + RejectedRows + UnpublishedRows + AppliedRows + TextsDropped + Corrections;
+    public int Total => DroppedRows + UnpublishedRows;
 }

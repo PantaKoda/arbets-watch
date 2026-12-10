@@ -1,88 +1,92 @@
+using System.Data;
 using System.Globalization;
-using Microsoft.Data.Sqlite;
+using System.Text.RegularExpressions;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace ArbetsWatch.Web.Pipeline;
 
 /// <summary>
-/// The pipeline's own SQLite file (<c>pipeline.db</c> in the web data folder), separate from Core's ad cache: the cache
-/// can be deleted and downloaded again, this file holds what can't. Explicit migrations through <c>PRAGMA user_version</c>,
-/// one writer at a time, instants as Unix milliseconds (UTC). Every change to personal data takes a new value of the
-/// <c>seq</c> counter, so an export can say exactly which rows it covered (docs/pipeline.md, "Retention").
+/// The pipeline's state in PostgreSQL (the owner's Supabase, used as plain Postgres): one schema of its own, reached by a
+/// limited role, never by the superuser or a Supabase API key. The ad cache stays in SQLite and can be thrown away; this
+/// schema holds what can't. Numbered migrations run at start-up under an advisory lock. Every transaction sets its own
+/// <c>search_path</c>, so the tables are found the same way through a direct connection or a session pooler. One writer at
+/// a time in this process, and every change to personal data takes a new value of the <c>seq</c> counter, so an export can
+/// say exactly which rows it covered (docs/pipeline.md, "Retention").
 /// </summary>
 public sealed partial class PipelineStore : IDisposable
 {
-    public const string FileName = "pipeline.db";
-
     private static readonly string[] Migrations =
     [
-        // 1: initial schema
+        // 1: the pipeline as first designed (docs/pipeline.md, "Data model").
         """
         CREATE TABLE meta (
-            key TEXT NOT NULL PRIMARY KEY,
-            value TEXT NOT NULL
+            key text PRIMARY KEY,
+            value text NOT NULL
         );
 
         CREATE TABLE profile_version (
-            version INTEGER NOT NULL PRIMARY KEY,
-            saved_utc INTEGER NOT NULL,
-            json TEXT NOT NULL,
-            note TEXT
+            version integer PRIMARY KEY,
+            saved_utc timestamptz NOT NULL,
+            json jsonb NOT NULL,
+            note text
         );
 
         CREATE TABLE candidate (
-            ad_id TEXT NOT NULL PRIMARY KEY,
-            origin TEXT NOT NULL,
-            added_utc INTEGER NOT NULL,
-            first_seen_utc INTEGER,
-            published_utc INTEGER,
-            last_publication_utc INTEGER,
-            deadline_utc INTEGER,
-            headline TEXT NOT NULL,
-            employer TEXT,
-            org_number TEXT,
-            place TEXT,
-            worktime TEXT,
-            url TEXT,
-            country_id TEXT,
-            region_id TEXT,
-            municipality_id TEXT,
-            worktime_id TEXT,
-            occupation_id TEXT, occupation_label TEXT,
-            group_id TEXT, group_label TEXT,
-            field_id TEXT, field_label TEXT,
-            employment_type_id TEXT, employment_type_label TEXT,
-            duration_id TEXT, duration_label TEXT,
-            driving_licence INTEGER,
-            experience INTEGER,
-            description TEXT,
-            requirements TEXT,
-            text_dropped_utc INTEGER,
-            details_status TEXT NOT NULL,
-            details_attempts INTEGER NOT NULL DEFAULT 0,
-            details_next_utc INTEGER,
-            state TEXT NOT NULL,
-            state_utc INTEGER NOT NULL,
-            lease_state TEXT,
-            lease_until_utc INTEGER,
-            lease_claim TEXT,
-            undo_state TEXT,
-            decision TEXT,
-            decision_rule TEXT,
-            decision_reason TEXT,
-            decision_version INTEGER,
-            duplicate_of TEXT,
-            corrected_utc INTEGER,
-            rating TEXT,
-            rating_reason TEXT,
-            rating_gaps TEXT,
-            rated_utc INTEGER,
-            doc_status TEXT,
-            doc_folder TEXT,
-            doc_note TEXT,
-            doc_utc INTEGER,
-            applied_utc INTEGER,
-            unpublished_utc INTEGER,
-            seq INTEGER NOT NULL
+            ad_id text PRIMARY KEY,
+            origin text NOT NULL,
+            added_utc timestamptz NOT NULL,
+            first_seen_utc timestamptz,
+            published_utc timestamptz,
+            last_publication_utc timestamptz,
+            deadline_utc timestamptz,
+            headline text NOT NULL,
+            employer text,
+            org_number text,
+            place text,
+            worktime text,
+            url text,
+            country_id text,
+            region_id text,
+            municipality_id text,
+            worktime_id text,
+            occupation_id text, occupation_label text,
+            group_id text, group_label text,
+            field_id text, field_label text,
+            employment_type_id text, employment_type_label text,
+            duration_id text, duration_label text,
+            driving_licence boolean,
+            experience boolean,
+            description text,
+            requirements jsonb,
+            text_dropped_utc timestamptz,
+            details_status text NOT NULL,
+            details_attempts integer NOT NULL DEFAULT 0,
+            details_next_utc timestamptz,
+            state text NOT NULL,
+            state_utc timestamptz NOT NULL,
+            lease_state text,
+            lease_until_utc timestamptz,
+            lease_claim text,
+            undo_state text,
+            decision text,
+            decision_rule text,
+            decision_reason text,
+            decision_version integer,
+            duplicate_of text,
+            corrected_utc timestamptz,
+            rating text,
+            rating_reason text,
+            rating_gaps jsonb,
+            rated_utc timestamptz,
+            doc_status text,
+            doc_folder text,
+            doc_note text,
+            doc_utc timestamptz,
+            applied_utc timestamptz,
+            unpublished_utc timestamptz,
+            acted_utc timestamptz,
+            seq bigint NOT NULL
         );
         CREATE INDEX ix_candidate_state ON candidate (state, state_utc);
         CREATE INDEX ix_candidate_published ON candidate (published_utc);
@@ -91,74 +95,88 @@ public sealed partial class PipelineStore : IDisposable
 
         -- Repost detection: one row per ad whose employer and title are known. Derived data, kept longer than candidates.
         CREATE TABLE fingerprint (
-            ad_id TEXT NOT NULL PRIMARY KEY,
-            org_number TEXT NOT NULL,
-            headline_key TEXT NOT NULL,
-            at_utc INTEGER NOT NULL
+            ad_id text PRIMARY KEY,
+            org_number text NOT NULL,
+            headline_key text NOT NULL,
+            at_utc timestamptz NOT NULL
         );
         CREATE INDEX ix_fingerprint_key ON fingerprint (org_number, headline_key, at_utc);
 
         -- "Should have been kept": the rule that dropped the ad, as it was then.
         CREATE TABLE correction (
-            id INTEGER NOT NULL PRIMARY KEY,
-            ad_id TEXT NOT NULL,
-            created_utc INTEGER NOT NULL,
-            rule TEXT,
-            reason TEXT,
-            headline TEXT,
-            employer TEXT,
-            profile_version INTEGER,
-            seq INTEGER NOT NULL
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ad_id text NOT NULL,
+            created_utc timestamptz NOT NULL,
+            rule text,
+            reason text,
+            headline text,
+            employer text,
+            profile_version integer,
+            seq bigint NOT NULL
         );
 
-        -- Kept when the candidate row is pruned: the record of what was sent.
+        -- The record of what was sent.
         CREATE TABLE applied_log (
-            ad_id TEXT NOT NULL PRIMARY KEY,
-            applied_utc INTEGER NOT NULL,
-            headline TEXT NOT NULL,
-            employer TEXT,
-            url TEXT,
-            folder TEXT,
-            rating TEXT,
-            seq INTEGER NOT NULL
+            ad_id text PRIMARY KEY,
+            applied_utc timestamptz NOT NULL,
+            headline text NOT NULL,
+            employer text,
+            url text,
+            folder text,
+            rating text,
+            seq bigint NOT NULL
         );
 
         -- Worker claims, so a retried claim gets the same ads back instead of a second batch.
         CREATE TABLE claim (
-            claim_id TEXT NOT NULL PRIMARY KEY,
-            scope TEXT NOT NULL,
-            created_utc INTEGER NOT NULL,
-            ad_ids TEXT NOT NULL
+            claim_id text PRIMARY KEY,
+            scope text NOT NULL,
+            created_utc timestamptz NOT NULL,
+            ad_ids jsonb NOT NULL
         );
         """,
     ];
 
-    private readonly string _connectionString;
+    private readonly NpgsqlDataSource _source;
     private readonly SemaphoreSlim _writer = new(1, 1);
+    private readonly string _searchPath;
 
-    private PipelineStore(string path, string connectionString)
+    private PipelineStore(NpgsqlDataSource source, string schema)
     {
-        Path = path;
-        _connectionString = connectionString;
+        _source = source;
+        Schema = schema;
+        _searchPath = $"SET LOCAL search_path TO \"{schema}\"";
     }
 
-    public string Path { get; }
+    public const string DefaultSchema = "arbetswatch";
+
+    /// <summary>The schema holding the tables. Its name is checked, so it can be quoted into SQL safely.</summary>
+    public string Schema { get; }
 
     public static int SchemaVersion => Migrations.Length;
 
-    public static PipelineStore Open(string path)
-    {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = path,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Private,
-            DefaultTimeout = 30,
-            Pooling = true,
-        }.ToString();
+    public static bool IsValidSchemaName(string name) => SchemaName().IsMatch(name);
 
-        var store = new PipelineStore(path, connectionString);
+    /// <summary>
+    /// Connects and brings the schema up to date. The schema itself must exist (the owner creates it once with the role,
+    /// docs/pipeline.md, "Setting up Postgres"); the store never creates schemas or roles.
+    /// </summary>
+    public static PipelineStore Open(string connectionString, string schema = DefaultSchema)
+    {
+        if (!IsValidSchemaName(schema))
+        {
+            throw new ArgumentException("The schema name must be lowercase letters, digits and '_', starting with a letter or '_'.", nameof(schema));
+        }
+
+        var builder = new NpgsqlConnectionStringBuilder(connectionString)
+        {
+            ApplicationName = "arbetswatch-web",
+            SearchPath = schema,
+            // Server-side prepared statements break through a transaction pooler; the queries are cheap to plan.
+            MaxAutoPrepare = 0,
+        };
+
+        var store = new PipelineStore(NpgsqlDataSource.Create(builder.ConnectionString), schema);
         try
         {
             store.Migrate();
@@ -175,38 +193,48 @@ public sealed partial class PipelineStore : IDisposable
     public void Dispose()
     {
         _writer.Dispose();
-        SqliteConnection.ClearPool(new SqliteConnection(_connectionString));
+        _source.Dispose();
     }
 
     private void Migrate()
     {
-        using var connection = Connect();
-        var version = Convert.ToInt32(Scalar(connection, null, "PRAGMA user_version"), CultureInfo.InvariantCulture);
+        using var connection = _source.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        if (Scalar(connection, transaction, "SELECT 1 FROM pg_namespace WHERE nspname = @schema", ("@schema", Schema)) is null)
+        {
+            throw new InvalidOperationException(
+                $"The schema \"{Schema}\" doesn't exist. Create it once, with the role the server connects as (docs/pipeline.md, \"Setting up Postgres\").");
+        }
+
+        Execute(connection, transaction, _searchPath);
+
+        // Two servers starting at once (a redeploy) take turns; the second finds the work done.
+        Execute(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('arbetswatch.migrate.' || @schema))", ("@schema", Schema));
+        Execute(connection, transaction, """
+            CREATE TABLE IF NOT EXISTS schema_migration (
+                version integer PRIMARY KEY,
+                applied_utc timestamptz NOT NULL DEFAULT now()
+            )
+            """);
+        var version = Convert.ToInt32(Scalar(connection, transaction, "SELECT COALESCE(MAX(version), 0) FROM schema_migration"), CultureInfo.InvariantCulture);
         if (version > Migrations.Length)
         {
-            throw new InvalidOperationException($"{FileName} has schema {version}, newer than this server ({Migrations.Length}).");
+            throw new InvalidOperationException($"The schema \"{Schema}\" is at version {version}, newer than this server ({Migrations.Length}).");
         }
 
-        if (version == 0)
-        {
-            // Must precede the first table: lets pruning hand pages back to the file system.
-            Execute(connection, null, "PRAGMA auto_vacuum = INCREMENTAL;");
-        }
-
-        Execute(connection, null, "PRAGMA journal_mode = WAL;");
         for (var next = version; next < Migrations.Length; next++)
         {
-            using var transaction = connection.BeginTransaction();
             Execute(connection, transaction, Migrations[next]);
-            Execute(connection, transaction, string.Create(CultureInfo.InvariantCulture, $"PRAGMA user_version = {next + 1};"));
-            transaction.Commit();
+            Execute(connection, transaction, "INSERT INTO schema_migration (version) VALUES (@v)", ("@v", next + 1));
         }
+
+        transaction.Commit();
     }
 
     // ---- Meta -------------------------------------------------------------------------------------------
 
     public Task<string?> GetMetaAsync(string key, CancellationToken ct = default) =>
-        ReadAsync(connection => Scalar(connection, null, "SELECT value FROM meta WHERE key = $key", ("$key", key)) as string, ct);
+        ReadAsync((connection, transaction) => GetMeta(connection, transaction, key), ct);
 
     public Task SetMetaAsync(string key, string? value, CancellationToken ct = default) =>
         WriteAsync((connection, transaction) =>
@@ -215,44 +243,47 @@ public sealed partial class PipelineStore : IDisposable
             return 0;
         }, ct);
 
-    internal static void SetMeta(SqliteConnection connection, SqliteTransaction? transaction, string key, string? value)
+    internal static void SetMeta(NpgsqlConnection connection, NpgsqlTransaction? transaction, string key, string? value)
     {
         if (value is null)
         {
-            Execute(connection, transaction, "DELETE FROM meta WHERE key = $key", ("$key", key));
+            Execute(connection, transaction, "DELETE FROM meta WHERE key = @key", ("@key", key));
             return;
         }
 
         Execute(connection, transaction,
-            "INSERT INTO meta (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            ("$key", key), ("$value", value));
+            "INSERT INTO meta (key, value) VALUES (@key, @value) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            ("@key", key), ("@value", value));
     }
 
-    internal static string? GetMeta(SqliteConnection connection, SqliteTransaction? transaction, string key) =>
-        Scalar(connection, transaction, "SELECT value FROM meta WHERE key = $key", ("$key", key)) as string;
+    internal static string? GetMeta(NpgsqlConnection connection, NpgsqlTransaction? transaction, string key) =>
+        Scalar(connection, transaction, "SELECT value FROM meta WHERE key = @key", ("@key", key)) as string;
 
-    /// <summary>The next change number. Called inside the writing transaction, so numbers follow commit order.</summary>
-    internal static long NextSeq(SqliteConnection connection, SqliteTransaction transaction)
-    {
-        var next = (long.TryParse(GetMeta(connection, transaction, MetaKeys.Seq), NumberStyles.None, CultureInfo.InvariantCulture, out var current) ? current : 0) + 1;
-        SetMeta(connection, transaction, MetaKeys.Seq, next.ToString(CultureInfo.InvariantCulture));
-        return next;
-    }
+    /// <summary>
+    /// The next change number. Called inside the writing transaction: the counter's row stays locked until commit, so
+    /// numbers follow commit order even if another writer appeared.
+    /// </summary>
+    internal static long NextSeq(NpgsqlConnection connection, NpgsqlTransaction transaction) =>
+        long.Parse((string)Scalar(connection, transaction, """
+            INSERT INTO meta (key, value) VALUES ('seq', '1')
+            ON CONFLICT (key) DO UPDATE SET value = (meta.value::bigint + 1)::text
+            RETURNING value
+            """)!, NumberStyles.None, CultureInfo.InvariantCulture);
 
     // ---- Profile ----------------------------------------------------------------------------------------
 
     public Task<ProfileVersion?> GetProfileAsync(CancellationToken ct = default) =>
-        ReadAsync(connection =>
+        ReadAsync((connection, transaction) =>
         {
-            using var command = Command(connection, null, "SELECT version, saved_utc, json, note FROM profile_version ORDER BY version DESC LIMIT 1");
+            using var command = Command(connection, transaction, "SELECT version, saved_utc, json::text, note FROM profile_version ORDER BY version DESC LIMIT 1");
             using var reader = command.ExecuteReader();
             return reader.Read() ? ReadProfile(reader) : null;
         }, ct);
 
     public Task<IReadOnlyList<ProfileVersion>> ListProfilesAsync(int limit, CancellationToken ct = default) =>
-        ReadAsync<IReadOnlyList<ProfileVersion>>(connection =>
+        ReadAsync<IReadOnlyList<ProfileVersion>>((connection, transaction) =>
         {
-            using var command = Command(connection, null, "SELECT version, saved_utc, json, note FROM profile_version ORDER BY version DESC LIMIT $limit", ("$limit", limit));
+            using var command = Command(connection, transaction, "SELECT version, saved_utc, json::text, note FROM profile_version ORDER BY version DESC LIMIT @limit", ("@limit", limit));
             using var reader = command.ExecuteReader();
             var list = new List<ProfileVersion>();
             while (reader.Read())
@@ -278,8 +309,8 @@ public sealed partial class PipelineStore : IDisposable
             }
 
             var version = current + 1;
-            Execute(connection, transaction, "INSERT INTO profile_version (version, saved_utc, json, note) VALUES ($v, $at, $json, $note)",
-                ("$v", version), ("$at", Ms(now)), ("$json", json), ("$note", note));
+            Execute(connection, transaction, "INSERT INTO profile_version (version, saved_utc, json, note) VALUES (@v, @at, @json, @note)",
+                ("@v", version), ("@at", now), ("@json", Json(json)), ("@note", note));
             if (GetMeta(connection, transaction, MetaKeys.FeederCursor) is null)
             {
                 SetMeta(connection, transaction, MetaKeys.FeederCursor, Ms(now).ToString(CultureInfo.InvariantCulture));
@@ -289,86 +320,44 @@ public sealed partial class PipelineStore : IDisposable
             return new ProfileVersion(version, now, json, note);
         }, ct);
 
-    private static ProfileVersion ReadProfile(SqliteDataReader reader) =>
-        new(reader.GetInt32(0), FromMs(reader.GetInt64(1)), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+    private static ProfileVersion ReadProfile(NpgsqlDataReader reader) =>
+        new(reader.GetInt32(0), Time(reader, 1)!.Value, reader.GetString(2), Text(reader, 3));
 
-    // ---- Housekeeping -----------------------------------------------------------------------------------
+    // ---- Size -------------------------------------------------------------------------------------------
 
-    /// <summary>Hands free pages back to the file system and truncates the write-ahead log.</summary>
-    public async Task ReclaimSpaceAsync(CancellationToken ct = default)
-    {
-        await _writer.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await Task.Run(() =>
-            {
-                using var connection = Connect();
-                Execute(connection, null, "PRAGMA incremental_vacuum;");
-                Execute(connection, null, "PRAGMA wal_checkpoint(TRUNCATE);");
-            }, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _writer.Release();
-        }
-    }
-
-    /// <summary>A consistent copy of the whole database (SQLite's online backup), for an export.</summary>
-    public async Task BackupToAsync(string destination, CancellationToken ct = default)
-    {
-        await _writer.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await Task.Run(() =>
-            {
-                using var source = Connect();
-                var builder = new SqliteConnectionStringBuilder { DataSource = destination, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false };
-                using var target = new SqliteConnection(builder.ToString());
-                target.Open();
-                source.BackupDatabase(target);
-                Execute(target, null, "PRAGMA journal_mode = DELETE;");
-            }, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _writer.Release();
-        }
-    }
+    /// <summary>The bytes the schema's tables and indexes take, as Postgres counts them. The free space of the volume
+    /// under the database is not visible from here.</summary>
+    public Task<long> SchemaBytesAsync(CancellationToken ct = default) =>
+        ReadAsync((connection, transaction) => Convert.ToInt64(Scalar(connection, transaction, """
+            SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = @schema AND c.relkind IN ('r', 'p', 'm', 't')
+            """, ("@schema", Schema)), CultureInfo.InvariantCulture), ct);
 
     // ---- Internals --------------------------------------------------------------------------------------
 
-    internal SqliteConnection Connect()
-    {
-        var connection = new SqliteConnection(_connectionString);
-        try
-        {
-            connection.Open();
-            Execute(connection, null, "PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 16777216; PRAGMA foreign_keys = ON;");
-            return connection;
-        }
-        catch
-        {
-            connection.Dispose();
-            throw;
-        }
-    }
-
-    internal Task<T> ReadAsync<T>(Func<SqliteConnection, T> work, CancellationToken ct) =>
+    /// <summary>A read in its own transaction (so it sees one state of the data).</summary>
+    internal Task<T> ReadAsync<T>(Func<NpgsqlConnection, NpgsqlTransaction, T> work, CancellationToken ct) =>
         Task.Run(() =>
         {
-            using var connection = Connect();
-            return work(connection);
+            using var connection = _source.OpenConnection();
+            using var transaction = connection.BeginTransaction(IsolationLevel.RepeatableRead);
+            Execute(connection, transaction, _searchPath);
+            var result = work(connection, transaction);
+            transaction.Commit();
+            return result;
         }, ct);
 
-    internal async Task<T> WriteAsync<T>(Func<SqliteConnection, SqliteTransaction, T> work, CancellationToken ct)
+    internal async Task<T> WriteAsync<T>(Func<NpgsqlConnection, NpgsqlTransaction, T> work, CancellationToken ct)
     {
         await _writer.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             return await Task.Run(() =>
             {
-                using var connection = Connect();
+                using var connection = _source.OpenConnection();
                 using var transaction = connection.BeginTransaction();
+                Execute(connection, transaction, _searchPath);
                 var result = work(connection, transaction);
                 transaction.Commit();
                 return result;
@@ -380,40 +369,74 @@ public sealed partial class PipelineStore : IDisposable
         }
     }
 
-    internal static long Ms(DateTimeOffset instant) => instant.ToUnixTimeMilliseconds();
+    /// <summary>A read-only snapshot of the whole schema for as long as <paramref name="work"/> runs (an export).</summary>
+    internal async Task<T> SnapshotAsync<T>(Func<NpgsqlConnection, NpgsqlTransaction, T> work, CancellationToken ct)
+    {
+        await using var connection = await _source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
+        Execute(connection, transaction, _searchPath);
+        Execute(connection, transaction, "SET TRANSACTION READ ONLY");
+        var result = work(connection, transaction);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return result;
+    }
 
-    internal static long? Ms(DateTimeOffset? instant) => instant?.ToUnixTimeMilliseconds();
+    internal NpgsqlConnection OpenConnection() => _source.OpenConnection();
+
+    internal string SearchPathStatement => _searchPath;
+
+    internal static long Ms(DateTimeOffset instant) => instant.ToUnixTimeMilliseconds();
 
     internal static DateTimeOffset FromMs(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms);
 
-    internal static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
+    /// <summary>A JSON text bound as jsonb.</summary>
+    internal static NpgsqlParameter Json(string? json) => new() { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = (object?)json ?? DBNull.Value };
+
+    internal static NpgsqlCommand Command(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
     {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
+        var command = new NpgsqlCommand(sql, connection, transaction);
         foreach (var (name, value) in parameters)
         {
-            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+            command.Parameters.Add(value switch
+            {
+                NpgsqlParameter p => Named(p, name),
+                DateTimeOffset at => new NpgsqlParameter(name, NpgsqlDbType.TimestampTz) { Value = at.ToUniversalTime() },
+                null => new NpgsqlParameter(name, DBNull.Value),
+                _ => new NpgsqlParameter(name, value),
+            });
         }
 
         return command;
     }
 
-    internal static int Execute(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
+    private static NpgsqlParameter Named(NpgsqlParameter parameter, string name)
+    {
+        parameter.ParameterName = name;
+        return parameter;
+    }
+
+    internal static int Execute(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = Command(connection, transaction, sql, parameters);
         return command.ExecuteNonQuery();
     }
 
-    internal static object? Scalar(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
+    internal static object? Scalar(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = Command(connection, transaction, sql, parameters);
         var value = command.ExecuteScalar();
         return value is DBNull ? null : value;
     }
 
-    internal static long Count(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object? Value)[] parameters) =>
+    internal static long Count(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, params (string Name, object? Value)[] parameters) =>
         Convert.ToInt64(Scalar(connection, transaction, sql, parameters) ?? 0L, CultureInfo.InvariantCulture);
+
+    internal static string? Text(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+
+    internal static DateTimeOffset? Time(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<DateTimeOffset>(i);
+
+    [GeneratedRegex("^[a-z_][a-z0-9_]{0,62}$")]
+    private static partial Regex SchemaName();
 }
 
 /// <summary>Keys of the pipeline's <c>meta</c> table.</summary>

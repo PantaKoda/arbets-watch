@@ -303,14 +303,7 @@ internal static partial class PipelineApi
     /// <summary>Streams an export and, if every byte went out, records which changes it covered.</summary>
     internal static async Task StreamExportAsync(HttpContext context, WebAppDependencies deps, PipelineService pipeline)
     {
-        var needed = StorageLayout.DatabaseBytes(pipeline.Layout.PipelineDatabase) * 2;
-        if (pipeline.FreeBytes is { } free && free < needed)
-        {
-            context.Response.StatusCode = StatusCodes.Status507InsufficientStorage;
-            await context.Response.WriteAsJsonAsync(new ApiError("Not enough free disk space to copy the database for an export.")).ConfigureAwait(false);
-            return;
-        }
-
+        // Streamed from one read-only snapshot of the schema: nothing touches the server's disk, so low disk is no obstacle.
         var now = deps.Time.GetUtcNow();
         context.Response.ContentType = "application/zip";
         context.Response.Headers.ContentDisposition =
@@ -320,7 +313,7 @@ internal static partial class PipelineApi
             body.AllowSynchronousIO = true; // ZipArchive writes synchronously; this response only.
         }
 
-        var (seq, bytes) = await PipelineExport.WriteAsync(context.Response.Body, pipeline.Store, pipeline.Layout, deps.AppVersion, now, context.RequestAborted)
+        var (seq, bytes) = await PipelineExport.WriteAsync(context.Response.Body, pipeline.Store, deps.AppVersion, now, context.RequestAborted)
             .ConfigureAwait(false);
         await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
         if (!context.RequestAborted.IsCancellationRequested)
@@ -364,9 +357,10 @@ internal static partial class PipelineApi
         return Results.Json(new
         {
             cacheBytes = StorageLayout.DatabaseBytes(layout.CacheDatabase),
-            pipelineBytes = StorageLayout.DatabaseBytes(layout.PipelineDatabase),
+            // As Postgres counts it; the free space of the volume under the database can't be seen from here.
+            pipelineBytes = await pipeline.Store.SchemaBytesAsync(ct).ConfigureAwait(false),
+            pipelineSchema = pipeline.Store.Schema,
             logBytes = StorageLayout.DirectoryBytes(layout.LogDirectory),
-            tempBytes = StorageLayout.DirectoryBytes(layout.TempDirectory),
             freeBytes = pipeline.FreeBytes,
             minFreeBytes = pipeline.MinFreeBytes,
             lowDisk = pipeline.LowDisk,

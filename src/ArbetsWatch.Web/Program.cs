@@ -41,9 +41,26 @@ if (args is ["healthcheck"])
 
 if (args is ["restore", var exportPath])
 {
-    // Into a fresh data folder only, with the server stopped (docs/pipeline.md, "Restore").
-    var restoreError = await PipelineExport.RestoreAsync(Path.GetFullPath(exportPath), layout).ConfigureAwait(false);
-    await (restoreError is null ? Console.Out.WriteLineAsync($"Restored into {layout.PipelineDatabase}.") : Console.Error.WriteLineAsync(restoreError))
+    // Into an empty schema only, with the server stopped (docs/pipeline.md, "Restore").
+    if (hosting.DatabaseConnectionString is not { } restoreDatabase)
+    {
+        await Console.Error.WriteLineAsync($"Restore needs {HostingOptions.DatabaseVariable}: the connection string of the Postgres database to restore into.")
+            .ConfigureAwait(false);
+        return 2;
+    }
+
+    string? restoreError;
+    try
+    {
+        using var target = PipelineStore.Open(restoreDatabase, hosting.DatabaseSchema);
+        restoreError = await PipelineExport.RestoreAsync(Path.GetFullPath(exportPath), target).ConfigureAwait(false);
+    }
+    catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationException)
+    {
+        restoreError = $"Cannot restore: {ex.Message}";
+    }
+
+    await (restoreError is null ? Console.Out.WriteLineAsync($"Restored into schema {hosting.DatabaseSchema}.") : Console.Error.WriteLineAsync(restoreError))
         .ConfigureAwait(false);
     return restoreError is null ? 0 : 2;
 }
@@ -135,12 +152,12 @@ await using (coordinator.ConfigureAwait(false))
     {
         try
         {
-            pipelineStore = PipelineStore.Open(layout.PipelineDatabase);
+            pipelineStore = PipelineStore.Open(hosting.DatabaseConnectionString!, hosting.DatabaseSchema);
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationException or ArgumentException)
         {
-            // Never moved aside or recreated: this file holds what can't be downloaded again.
-            logger.LogCritical(ex, "Cannot open the pipeline database {Path}", layout.PipelineDatabase);
+            // Never recreated or worked around: the schema holds what can't be downloaded again.
+            logger.LogCritical("Cannot open the pipeline's Postgres schema {Schema}: {Message}", hosting.DatabaseSchema, ex.Message);
             return 2;
         }
 

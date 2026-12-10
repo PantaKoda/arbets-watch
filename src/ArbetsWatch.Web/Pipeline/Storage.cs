@@ -7,11 +7,9 @@ public sealed record StorageLayout(string DataDirectory)
 {
     public string CacheDatabase => Path.Combine(DataDirectory, "arbetswatch.db");
 
-    public string PipelineDatabase => Path.Combine(DataDirectory, PipelineStore.FileName);
-
     public string LogDirectory => Path.Combine(DataDirectory, "logs");
 
-    /// <summary>Scratch space for an export's database copy; emptied at startup.</summary>
+    /// <summary>Scratch space; emptied at startup.</summary>
     public string TempDirectory => Path.Combine(DataDirectory, "tmp");
 
     /// <summary>Present when the owner asked for the ad cache to be deleted and downloaded again at the next start.</summary>

@@ -62,14 +62,17 @@ internal sealed class PipelineHarness : IAsyncDisposable
 
     public PipelineHarness()
     {
+        Database = new TestDatabase();
         Directory.CreateDirectory(_directory);
         Layout = new StorageLayout(_directory);
         Cache = AdStore.Open(Layout.CacheDatabase);
-        Store = PipelineStore.Open(Layout.PipelineDatabase);
+        Store = Database.Open();
         Service = new PipelineService(Store, Cache, Places, Facts, Time, Layout, Disk, 1024L * 1024 * 1024, NullLogger.Instance, detailsSpacing: TimeSpan.Zero);
     }
 
     public static PlaceCatalog Places { get; } = PlaceCatalog.LoadBundled();
+
+    public TestDatabase Database { get; }
 
     public ManualTime Time { get; } = new(T0);
 
@@ -179,8 +182,9 @@ internal sealed class PipelineHarness : IAsyncDisposable
     {
         await Service.DisposeAsync();
         Store.Dispose();
+        Database.Dispose();
         Cache.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); // the ad cache
         try
         {
             Directory.Delete(_directory, recursive: true);

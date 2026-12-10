@@ -202,7 +202,8 @@
       "arbetswatch.web": {
         "type": "Project",
         "dependencies": {
-          "ArbetsWatch.Core": "[0.1.6, )"
+          "ArbetsWatch.Core": "[0.1.8, )",
+          "Npgsql": "[10.0.4, )"
         }
       },
       "Microsoft.Data.Sqlite": {
@@ -215,6 +216,12 @@
           "SQLitePCLRaw.bundle_e_sqlite3": "2.1.12",
           "SQLitePCLRaw.core": "2.1.12"
         }
+      },
+      "Npgsql": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.4, )",
+        "resolved": "10.0.4",
+        "contentHash": "m2VCpcU9MKD8lLxTn+YaNIRWd+Gz3y/9wIaM+2ifDF24xZ2Kvvjx4CDB2BIgobr1Gj6a/gsdmfz1sQ+kmd7liw=="
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "CentralTransitive",

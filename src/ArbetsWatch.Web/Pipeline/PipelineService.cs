@@ -187,8 +187,8 @@ public sealed class PipelineService : IAsyncDisposable
                 var done = await Store.PruneAsync(await Store.GetRetentionAsync(ct).ConfigureAwait(false), now, includeUnexported: false, ct).ConfigureAwait(false);
                 if (done.Total > 0 || done.HeldBackUnexported > 0)
                 {
-                    _logger.LogInformation("Retention removed {Rows} rows and {Texts} ad texts; {Held} rows wait for an export first",
-                        done.Total - done.TextsDropped, done.TextsDropped, done.HeldBackUnexported);
+                    _logger.LogInformation("Retention removed {Rows} ads nobody acted on; {Held} wait for an export first",
+                        done.Total, done.HeldBackUnexported);
                 }
             }
         }
@@ -316,10 +316,16 @@ public sealed class PipelineService : IAsyncDisposable
             return PipelineStore.FromMs(ms + 1);
         }
 
+        // A snapshot stamps all its ads with the instant it was activated, and nothing commits while it loads: the
+        // earliest sighting since it started is that instant. (Not the cache's last success, which every later poll moves on.)
         var sync = await _cache.ReadSyncStateAsync(ct).ConfigureAwait(false);
-        var floor = sync.LastSnapshotUtc is { } snapshotStart && snapshotStart >= cursor - FeedOverlap && sync.LastSuccessUtc is { } activated
-            ? activated
-            : DateTimeOffset.UnixEpoch;
+        var floor = DateTimeOffset.UnixEpoch;
+        if (sync.LastSnapshotUtc is { } snapshotStart && snapshotStart >= cursor - FeedOverlap)
+        {
+            var first = await _cache.QueryFirstSeenSinceAsync(AdFilter.Default, _time.GetUtcNow(), snapshotStart, 1, cancellationToken: ct).ConfigureAwait(false);
+            floor = first.Count > 0 ? first[0].FirstSeenUtc : sync.LastSuccessUtc ?? floor;
+        }
+
         await Store.SetMetaAsync(MetaKeys.FeederFloor, PipelineStore.Invariant(PipelineStore.Ms(floor)), ct).ConfigureAwait(false);
         return floor == DateTimeOffset.UnixEpoch ? floor : floor.AddMilliseconds(1);
     }

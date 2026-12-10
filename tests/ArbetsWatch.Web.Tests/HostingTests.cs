@@ -24,6 +24,9 @@ public sealed class HostingTests
         ["ARBETSWATCH_TOKEN_TRIAGE"] = Triage,
         ["ARBETSWATCH_TOKEN_DOCUMENTS"] = Documents,
         ["ARBETSWATCH_TOKEN_BACKUP"] = Backup,
+
+        // Read and checked here only; the fixture connects each test to its own schema (TestDatabase).
+        [HostingOptions.DatabaseVariable] = "Host=db.internal;Database=postgres;Username=arbetswatch_app;Password=not-a-real-password",
     };
 
     /// <summary>Every worker route, with the scope it needs and a body that is valid for it.</summary>
@@ -46,7 +49,7 @@ public sealed class HostingTests
         { "/api/pipeline/profile/preview", """{"profile":{"schema":1,"places":{"allSweden":true}},"days":7}""" },
         { "/api/pipeline/profile/rerun", """{"days":7}""" },
         { "/api/pipeline/storage/clear", """{"includeUnexported":false}""" },
-        { "/api/pipeline/storage/retention", """{"droppedDays":30,"rejectedDays":30,"unpublishedDays":30,"textDays":14,"appliedRowDays":180,"correctionDays":365}""" },
+        { "/api/pipeline/storage/retention", """{"droppedDays":30,"unpublishedDays":30}""" },
         { "/api/pipeline/storage/clear-logs", "{}" },
         { "/api/pipeline/export-ticket", "{}" },
     };
@@ -109,6 +112,8 @@ public sealed class HostingTests
     [InlineData("ARBETSWATCH_TOKEN_BACKUP", Triage, "different")]
     [InlineData(HostingOptions.PortVariable, "80", HostingOptions.PortVariable)]
     [InlineData(HostingOptions.PipelineVariable, "yes", HostingOptions.PipelineVariable)]
+    [InlineData(HostingOptions.DatabaseVariable, null, HostingOptions.DatabaseVariable)]
+    [InlineData(HostingOptions.SchemaVariable, "Public; DROP", HostingOptions.SchemaVariable)]
     public void Private_mode_refuses_to_start_on_incomplete_or_doubtful_settings(string variable, string? value, string mentioned)
     {
         var environment = new Dictionary<string, string>(PrivateEnvironment);
@@ -123,6 +128,23 @@ public sealed class HostingTests
 
         Assert.False(HostingOptions.TryRead(n => environment.GetValueOrDefault(n), out _, out var error));
         Assert.Contains(mentioned, error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_bad_database_setting_is_refused_without_repeating_it()
+    {
+        var environment = new Dictionary<string, string>(PrivateEnvironment)
+        {
+            [HostingOptions.DatabaseVariable] = "Host=db;Password=s3cret-value;Unknown Setting=1",
+        };
+
+        Assert.False(HostingOptions.TryRead(n => environment.GetValueOrDefault(n), out _, out var error));
+        Assert.Contains(HostingOptions.DatabaseVariable, error, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cret", error, StringComparison.Ordinal);
+
+        // The pipeline on loopback needs the database just the same; there is no other store.
+        Assert.False(HostingOptions.TryRead(n => n == HostingOptions.PipelineVariable ? "1" : null, out _, out error));
+        Assert.Contains(HostingOptions.DatabaseVariable, error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -370,7 +392,7 @@ public sealed class HostingTests
         using (var zip = new ZipArchive(await download.Content.ReadAsStreamAsync()))
         {
             Assert.NotNull(zip.GetEntry("manifest.json"));
-            Assert.NotNull(zip.GetEntry("pipeline.db"));
+            Assert.NotNull(zip.GetEntry("data/candidate.jsonl"));
         }
 
         Assert.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(url)).StatusCode);
@@ -397,7 +419,7 @@ public sealed class HostingTests
     }
 
     [Fact]
-    public async Task Low_disk_shows_in_status_and_refuses_an_export_it_couldnt_finish()
+    public async Task Low_disk_shows_in_status_and_an_export_still_works_because_it_needs_no_disk()
     {
         await using var web = await PrivateAsync();
         web.Disk.Free = 1;
@@ -406,8 +428,9 @@ public sealed class HostingTests
         var status = await web.Http.GetFromJsonAsync<JsonElement>("/api/status");
         Assert.True(status.GetProperty("lowDisk").GetBoolean());
 
+        // Streamed from the database to the response: getting the data off the server is exactly what low disk calls for.
         var response = await web.Http.SendAsync(Request("GET", "/api/worker/backup/export", null, Backup));
-        Assert.Equal(HttpStatusCode.InsufficientStorage, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]

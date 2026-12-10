@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
+using ArbetsWatch.Web.Pipeline;
+using Npgsql;
 
 namespace ArbetsWatch.Web.Hosting;
 
@@ -36,6 +38,8 @@ public sealed partial record HostingOptions
     public const string HostsVariable = "ARBETSWATCH_WEB_HOSTS";
     public const string PipelineVariable = "ARBETSWATCH_PIPELINE";
     public const string MinFreeVariable = "ARBETSWATCH_MIN_FREE_MB";
+    public const string DatabaseVariable = "ARBETSWATCH_PG";
+    public const string SchemaVariable = "ARBETSWATCH_PG_SCHEMA";
     public const int DefaultPort = 5317;
     public const int MinTokenLength = 32;
     public const int DefaultMinFreeMb = 1024;
@@ -64,6 +68,14 @@ public sealed partial record HostingOptions
     public bool PipelineEnabled { get; init; }
 
     public IReadOnlyDictionary<WorkerScope, string> Tokens { get; init; } = new Dictionary<WorkerScope, string>();
+
+    /// <summary>
+    /// The Postgres connection string for the pipeline's state (a secret: it holds the role's password). Required whenever
+    /// the pipeline is on; never logged or shown.
+    /// </summary>
+    public string? DatabaseConnectionString { get; init; }
+
+    public string DatabaseSchema { get; init; } = PipelineStore.DefaultSchema;
 
     /// <summary>Below this much free space on the data volume, intake pauses (docs/pipeline.md, "Low disk").</summary>
     public long MinFreeBytes { get; init; } = DefaultMinFreeMb * 1024L * 1024L;
@@ -116,6 +128,28 @@ public sealed partial record HostingOptions
             return false;
         }
 
+        var database = environment(DatabaseVariable) is { Length: > 0 } databaseText ? databaseText : null;
+        if (database is not null)
+        {
+            try
+            {
+                _ = new NpgsqlConnectionStringBuilder(database);
+            }
+            catch (ArgumentException)
+            {
+                // The value is a secret: the message never repeats it.
+                error = $"{DatabaseVariable} is not a valid Postgres connection string (Host=...;Database=...;Username=...;Password=...).";
+                return false;
+            }
+        }
+
+        var schema = environment(SchemaVariable) is { Length: > 0 } schemaText ? schemaText : PipelineStore.DefaultSchema;
+        if (!PipelineStore.IsValidSchemaName(schema))
+        {
+            error = $"{SchemaVariable} must be lowercase letters, digits and '_', starting with a letter or '_'.";
+            return false;
+        }
+
         var mode = environment(ModeVariable);
         var pipelineText = environment(PipelineVariable);
         if (pipelineText is { Length: > 0 } && pipelineText is not ("0" or "1"))
@@ -126,12 +160,20 @@ public sealed partial record HostingOptions
 
         if (mode is null or "" or "loopback")
         {
+            if (pipelineText == "1" && database is null)
+            {
+                error = $"The pipeline needs {DatabaseVariable}: the connection string of its Postgres database.";
+                return false;
+            }
+
             options = new HostingOptions
             {
                 Port = port,
                 PipelineEnabled = pipelineText == "1",
                 Tokens = tokens,
                 MinFreeBytes = minFree * 1024 * 1024,
+                DatabaseConnectionString = database,
+                DatabaseSchema = schema,
             };
             return true;
         }
@@ -165,6 +207,12 @@ public sealed partial record HostingOptions
             return false;
         }
 
+        if (database is null)
+        {
+            error = $"Private mode needs {DatabaseVariable}: the connection string of the pipeline's Postgres database.";
+            return false;
+        }
+
         options = new HostingOptions
         {
             Mode = HostingMode.Private,
@@ -174,6 +222,8 @@ public sealed partial record HostingOptions
             PipelineEnabled = true,
             Tokens = tokens,
             MinFreeBytes = minFree * 1024 * 1024,
+            DatabaseConnectionString = database,
+            DatabaseSchema = schema,
         };
         return true;
     }

@@ -54,7 +54,8 @@ internal sealed class WebFixture : IAsyncDisposable
         if (Hosting.PipelineEnabled)
         {
             Layout = new StorageLayout(_directory);
-            PipelineStore = PipelineStore.Open(Path.Combine(_directory, "pipeline.db"));
+            Database = new TestDatabase();
+            PipelineStore = Database.Open();
             Pipeline = new PipelineService(PipelineStore, Store, places, Facts, time, Layout, Disk, Hosting.MinFreeBytes,
                 NullLogger.Instance, detailsSpacing: TimeSpan.Zero);
         }
@@ -82,6 +83,8 @@ internal sealed class WebFixture : IAsyncDisposable
     public StorageLayout? Layout { get; }
 
     public PipelineStore? PipelineStore { get; }
+
+    public TestDatabase? Database { get; }
 
     public PipelineService? Pipeline { get; }
 
@@ -165,9 +168,10 @@ internal sealed class WebFixture : IAsyncDisposable
         }
 
         PipelineStore?.Dispose();
+        Database?.Dispose();
         await _coordinator.DisposeAsync();
         Store.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); // the ad cache
         try
         {
             Directory.Delete(_directory, recursive: true);
