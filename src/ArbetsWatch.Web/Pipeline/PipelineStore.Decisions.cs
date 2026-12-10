@@ -189,7 +189,12 @@ public sealed partial class PipelineStore
             };
             using var command = Command(connection, transaction, $"""
                 SELECT p.ad_id, c.headline, c.employer, r.verdict, r.score, ({hides}) AS hidden
-                FROM (SELECT ad_id, MIN(decided_utc) AS at FROM decision WHERE action = 'prepare' GROUP BY ad_id) p
+                FROM (SELECT d.ad_id, MIN(d.decided_utc) AS at FROM decision d
+                      WHERE d.action = 'prepare'
+                        -- A prepare taken straight back was a slip, not a choice.
+                        AND NOT EXISTS (SELECT 1 FROM decision n WHERE n.ad_id = d.ad_id AND n.action = 'undo'
+                                        AND n.id = (SELECT MIN(x.id) FROM decision x WHERE x.ad_id = d.ad_id AND x.id > d.id))
+                      GROUP BY d.ad_id) p
                 JOIN candidate c ON c.ad_id = p.ad_id
                 LEFT JOIN LATERAL (SELECT verdict, score FROM rating WHERE ad_id = p.ad_id AND rated_utc <= p.at
                                    ORDER BY rated_utc DESC, id DESC LIMIT 1) r ON TRUE

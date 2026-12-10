@@ -65,12 +65,16 @@ public sealed class DecisionTests
     [Fact]
     public async Task What_if_counts_the_prepared_ads_a_setting_would_have_hidden_by_their_rating_at_the_time()
     {
-        await using var h = await WithArrivalsAsync("1", "2", "3", "4");
-        await h.Store.RateAsync([Rating("1", Ratings.No, 10), Rating("2", Ratings.Possible, 35), Rating("3", Ratings.Strong, 80)], h.Time.Now);
+        await using var h = await WithArrivalsAsync("1", "2", "3", "4", "5");
+        await h.Store.RateAsync([Rating("1", Ratings.No, 10), Rating("2", Ratings.Possible, 35), Rating("3", Ratings.Strong, 80), Rating("5", Ratings.No, 2)], h.Time.Now);
         foreach (var id in new[] { "1", "2", "3", "4" })
         {
             await h.Store.ActAsync(id, "prepare", 1, h.Time.Now);
         }
+
+        // Prepared and taken straight back: a slip, not a choice.
+        await h.Store.ActAsync("5", "prepare", 1, h.Time.Now);
+        await h.Store.ActAsync("5", "undo", 1, h.Time.Now);
 
         // Rated after the decision: doesn't count, the owner hadn't seen it.
         h.Time.Advance(TimeSpan.FromMinutes(1));
