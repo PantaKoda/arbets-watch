@@ -87,6 +87,41 @@ public sealed class RuleEngineTests
         Assert.True(Decide(region, Input(FactsFor("1"), municipality: Molndal)).Kept);
     }
 
+    /// <summary>What the help page (ui/src/Help.tsx, "Missing information") tells the owner about ads that leave things out.</summary>
+    [Fact]
+    public void Ads_with_missing_information_are_treated_as_the_help_page_says()
+    {
+        var allSweden = GothenburgProfile with { Places = new PlaceChoice { AllSweden = true } };
+        var noPlace = Input(FactsFor("1"), municipality: null);
+        var regionOnly = noPlace with { RegionId = VastraGotaland };
+        var abroad = noPlace with { CountryId = "abroad-concept" };
+
+        // No place: only All of Sweden keeps it. Abroad: never.
+        Assert.Equal("places", Decide(GothenburgProfile, noPlace).Rule);
+        Assert.True(Decide(allSweden, noPlace).Kept);
+        Assert.Equal("places", Decide(allSweden, abroad).Rule);
+
+        // Only the län given: a whole län keeps it, some of its municipalities don't.
+        Assert.Equal("places", Decide(GothenburgProfile, regionOnly).Rule);
+        Assert.True(Decide(GothenburgProfile with { Places = new PlaceChoice { Regions = [VastraGotaland] } }, regionOnly).Kept);
+
+        // Working hours not given: kept only when "not given" is chosen; an unusual value only when all three are.
+        Assert.Equal("worktime", Decide(GothenburgProfile with { Worktime = ["full"] }, Input(FactsFor("1"), worktime: null)).Rule);
+        Assert.Equal("worktime", Decide(GothenburgProfile, Input(FactsFor("1"), worktime: "other-hours")).Rule);
+        Assert.True(Decide(GothenburgProfile with { Worktime = ["full", "part", "none"] }, Input(FactsFor("1"), worktime: "other-hours")).Kept);
+
+        // An ad without an occupation field: "keep only these" drops it, "drop these" keeps it.
+        var noField = FactsFor("1") with { OccupationField = null };
+        Assert.Equal("occupationField", Decide(GothenburgProfile with { OccupationFields = new() { Mode = ConceptMode.KeepOnly, Concepts = [new(DataIt, "Data/IT")] } }, Input(noField)).Rule);
+        Assert.True(Decide(GothenburgProfile with { OccupationFields = new() { Mode = ConceptMode.Exclude, Concepts = [new(DataIt, "Data/IT")] } }, Input(noField)).Kept);
+
+        // A requirement the ad doesn't state is not held against it.
+        Assert.True(Decide(GothenburgProfile with { DropIfDrivingLicenceRequired = true, DropIfExperienceRequired = true }, Input(FactsFor("1", licence: null, experience: null))).Kept);
+
+        // A word on both lists: "must not contain" wins.
+        Assert.Equal("titleExclude", Decide(GothenburgProfile with { Title = new() { Require = ["utvecklare"], Exclude = ["system"] } }, Input(FactsFor("1"))).Rule);
+    }
+
     [Fact]
     public void The_first_failing_rule_in_the_fixed_order_is_the_one_responsible()
     {
