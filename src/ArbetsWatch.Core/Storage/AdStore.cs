@@ -362,7 +362,7 @@ public sealed class AdStore : IDisposable
 
     /// <summary>
     /// Current ads matching the filter and <paramref name="search"/> (when given), newest publication first, ID as a
-    /// stable tie-breaker.
+    /// stable tie-breaker. An ad-ID search (<see cref="TextSearch.IsAdId"/>) finds that ad whatever the filter.
     /// </summary>
     public Task<IReadOnlyList<AdRow>> QueryAsync(
         AdFilter filter,
@@ -374,11 +374,11 @@ public sealed class AdStore : IDisposable
             search ??= TextSearch.None;
             using var connection = Connect();
             using var command = connection.CreateCommand();
-            var where = AdFilterSql.Where(filter, command, "s");
+            var where = search.IsAdId ? "1" : AdFilterSql.Where(filter, command, "s");
 
             // The indexed filters narrow the rows first; only their text is scanned.
-            var join = search.IsEmpty ? string.Empty : " JOIN ad_text t ON t.id = s.id";
-            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body")}";
+            var join = search.IsEmpty || search.IsAdId ? string.Empty : " JOIN ad_text t ON t.id = s.id";
+            var text = search.IsEmpty ? string.Empty : $" AND {search.Where(command, "t.body", "s.id")}";
             command.CommandText = $"""
                 SELECT {Prefixed("s")}, st.unread, st.first_seen_utc, EXISTS (SELECT 1 FROM saved_ad sv WHERE sv.id = s.id)
                 FROM ad_summary s JOIN ad_state st ON st.id = s.id{join}

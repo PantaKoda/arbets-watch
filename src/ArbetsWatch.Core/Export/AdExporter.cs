@@ -67,6 +67,7 @@ public sealed class AdExporter(AdStore store, PlaceCatalog catalog, IAdDetailsSo
         var now = time.GetUtcNow();
         IReadOnlyList<AdRow> rows;
         string? searchText = null;
+        var filterIgnored = false;
         if (request.List == AdExportList.Saved)
         {
             rows = await store.QuerySavedAsync(now, cancellationToken).ConfigureAwait(false);
@@ -75,6 +76,7 @@ public sealed class AdExporter(AdStore store, PlaceCatalog catalog, IAdDetailsSo
         {
             var search = TextSearch.Parse(request.Search);
             searchText = search.IsEmpty ? null : request.Search!.Trim();
+            filterIgnored = search.IsAdId; // an ad-ID lookup ignores places and worktime
             rows = await store.QueryAsync(request.Filter, now, cancellationToken, search).ConfigureAwait(false);
         }
 
@@ -86,8 +88,8 @@ public sealed class AdExporter(AdStore store, PlaceCatalog catalog, IAdDetailsSo
         return new AdExport(
             now,
             request.List,
-            request.List == AdExportList.Saved ? [] : PlaceNames(request.Filter),
-            request.List == AdExportList.Saved ? [] : WorktimeNames(request.Filter.Worktime),
+            request.List == AdExportList.Saved || filterIgnored ? [] : PlaceNames(request.Filter),
+            request.List == AdExportList.Saved || filterIgnored ? [] : WorktimeNames(request.Filter.Worktime),
             searchText,
             rows.Count,
             request.IncludeDetails,

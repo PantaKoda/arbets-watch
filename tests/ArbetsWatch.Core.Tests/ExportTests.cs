@@ -46,6 +46,21 @@ public sealed class ExportTests
     }
 
     [Fact]
+    public async Task Ad_id_search_exports_that_ad_without_claiming_the_filters()
+    {
+        using var temp = new TempStore();
+        await temp.BaselineAsync(Fixtures.Ad("31000001"), Fixtures.Ad("31000002", municipalityId: Malmo));
+        var filter = new AdFilter { MunicipalityIds = new HashSet<string> { Goteborg } };
+
+        var export = await Exporter(temp).CollectAsync(new(AdExportList.Filtered, filter, "31000002", IncludeDetails: false));
+
+        Assert.Equal("31000002", Assert.Single(export.Items).Row.Ad.Id);
+        Assert.Empty(export.Places);
+        Assert.Empty(export.Worktimes);
+        Assert.Equal("31000002", export.Search);
+    }
+
+    [Fact]
     public async Task Exporting_never_marks_ads_read()
     {
         using var temp = new TempStore();

@@ -264,6 +264,24 @@ dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passe
 - Not verified live: Cancel during the details fetch (covered by a Core test), the Saved-tab export, a failure with JobSearch unreachable, and the menu's look (no screenshot: the screenshot tool can't reach a non-installed build).
 - The web version (PR #23, separate branch) doesn't have export yet; `AdExporter` and `AdExportWriter` are ready to back an endpoint there.
 
+## Search by ad ID (branch feat/search-by-ad-id, not released)
+
+Requested by the user on 2026-12-10: search by an ad's unique ID.
+
+- Core: `TextSearch.Parse` treats the whole input as an ad-ID lookup (`AdId`) when it is 6–15 digits without a leading zero, or a link to `arbetsformedlingen.se/platsbanken/annonser/<id>` (any case, optional scheme, www, trailing slash, query or fragment). Anything else, including short numbers and phone numbers, stays text search. `Where` matches the ID column for a lookup, and `AdStore.QueryAsync` drops the place and worktime filter for it, so the ad is found wherever it is; only current ads are found. Export with an ID search lists no filters in its header.
+- UI: search placeholder and tooltip mention IDs; the footer shows "1 ad · by ID, all places"; no match says "No current ad with ID …" with why; the "choose places" state doesn't hide an ID result.
+
+Validation on Windows 11:
+
+```text
+dotnet build -c Release → 0 warnings, 0 errors
+dotnet test → 302 passed (14 new: ID and link parsing incl. rejected look-alikes, SQL/memory equivalence for IDs, lookup ignores filters and expiry still applies, export with an ID search)
+dotnet format --verify-no-changes → clean; git diff --check → clean
+```
+
+- Live on a copy of the real database (filter Göteborg, Kungälv, Mölndal; Heltid + Ej angiven), through UI Automation: the pasted link to a Malmö part-time ad showed that one ad with "1 ad · by ID, all places"; an unknown ID showed the new empty state; a word search still returned only filtered ads (128).
+- The web version (PR #23) parses search in the browser and server separately; it doesn't have ID search yet.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.

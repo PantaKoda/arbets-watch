@@ -290,6 +290,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public partial string NoSearchMatchesText { get; set; } = string.Empty;
 
     [ObservableProperty]
+    public partial string NoSearchMatchesHint { get; set; } = TextSearchHint;
+
+    private const string TextSearchHint =
+        "The search looks in the titles and descriptions of the ads in your places and worktime. Try fewer or shorter words, or widen the filters.";
+
+    [ObservableProperty]
     public partial bool DescriptionsPending { get; set; }
 
     // ---- Settings ---------------------------------------------------------------------------------------
@@ -798,7 +804,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _search = search;
-        NoSearchMatchesText = $"Nothing matches “{AdSearchText.Trim()}”";
+        if (search.AdId is { } id)
+        {
+            NoSearchMatchesText = $"No current ad with ID {id}";
+            NoSearchMatchesHint = "It may have been removed or expired, or not reached ArbetsWatch yet. A search by ad ID looks in every current ad, whatever your places and worktime.";
+        }
+        else
+        {
+            NoSearchMatchesText = $"Nothing matches “{AdSearchText.Trim()}”";
+            NoSearchMatchesHint = TextSearchHint;
+        }
         _ = ReloadAsync(ReloadReason.SearchChanged);
     }
 
@@ -1094,7 +1109,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Rows));
         SelectedRow = selected is not null && existing.ContainsKey(selected.Id) && list.Contains(selected) ? selected : null;
         UnreadCount = list.Count(r => r.Unread);
-        CountText = IsSavedView ? SavedCountText(list.Count) : DisplayText.AdCount(list.Count);
+        CountText = IsSavedView ? SavedCountText(list.Count)
+            : _search.IsAdId ? DisplayText.AdCount(list.Count) + " · by ID, all places"
+            : DisplayText.AdCount(list.Count);
 
         MarkBookmark();
 
@@ -1151,9 +1168,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var filter = _preferences.Filter;
         ShowFirstDownload = !hasData && _status.Phase == SyncPhase.LoadingSnapshot;
         ShowNoData = !hasData && !ShowFirstDownload;
-        ShowChoosePlaces = hasData && !filter.HasGeography;
+        var searchesEverywhere = _search.IsAdId; // an ad-ID search ignores places and worktime
+        ShowChoosePlaces = hasData && !filter.HasGeography && !searchesEverywhere;
         ShowNoMatches = hasData && filter.HasGeography && Rows.Count == 0 && _search.IsEmpty;
-        ShowNoSearchMatches = hasData && filter.HasGeography && Rows.Count == 0 && !_search.IsEmpty;
+        ShowNoSearchMatches = hasData && (filter.HasGeography || searchesEverywhere) && Rows.Count == 0 && !_search.IsEmpty;
 
         ShowList = hasData && Rows.Count > 0;
     }
