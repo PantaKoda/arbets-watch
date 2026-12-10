@@ -14,7 +14,7 @@ public sealed partial class PipelineStore
         "description, requirements::text, text_dropped_utc, details_status, details_attempts, state, state_utc, lease_until_utc, undo_state, " +
         "decision, decision_rule, decision_reason, decision_version, duplicate_of, corrected_utc, rating, rating_reason, rating_gaps::text, rated_utc, " +
         "doc_status, doc_folder, doc_note, doc_utc, applied_utc, unpublished_utc, seq, acted_utc, " +
-        "score, rating_model, preference_version, how_to_apply::text, redo_note, check_label";
+        "score, rating_model, preference_version, how_to_apply::text, redo_note, check_label, matched_searches::text";
 
     /// <summary>Retry delays for a details fetch that failed or found nothing yet (JobSearch can lag the stream a little).</summary>
     private static readonly TimeSpan[] DetailsBackoff =
@@ -75,7 +75,10 @@ public sealed partial class PipelineStore
         ReadAsync<IReadOnlyList<string>>((connection, transaction) =>
         {
             using var command = Command(connection, transaction,
-                "SELECT ad_id FROM candidate WHERE details_status = 'pending' AND details_next_utc <= @now ORDER BY details_next_utc, ad_id LIMIT @limit",
+                """
+                SELECT ad_id FROM candidate WHERE details_status = 'pending' AND details_next_utc <= @now
+                ORDER BY details_next_utc, COALESCE(published_utc, first_seen_utc, added_utc), ad_id LIMIT @limit
+                """,
                 ("@now", (now)), ("@limit", limit));
             return ReadStrings(command);
         }, ct);
@@ -204,11 +207,13 @@ public sealed partial class PipelineStore
             ("@id", id), ("@state", state), ("@decision", decision.Verdict.ToString().ToLowerInvariant()), ("@rule", decision.Rule),
             ("@reason", decision.Reason), ("@version", profileVersion), ("@dup", decision.DuplicateOf), ("@now", (now)), ("@seq", seq),
             ("@from", onlyFrom.ToArray()),
+            ("@matched", Json(decision.Matched.Count == 0 ? null : JsonSerializer.Serialize(decision.Matched, StoredJson))),
         };
         return Execute(connection, transaction, $"""
             UPDATE candidate SET
                 state = @state, state_utc = CASE WHEN state = @state THEN state_utc ELSE @now END,
-                decision = @decision, decision_rule = @rule, decision_reason = @reason, decision_version = @version, duplicate_of = @dup, seq = @seq
+                decision = @decision, decision_rule = @rule, decision_reason = @reason, decision_version = @version, duplicate_of = @dup, seq = @seq,
+                matched_searches = @matched
             WHERE ad_id = @id AND state = ANY(@from)
             """, [.. parameters]) == 1;
     }
@@ -246,6 +251,22 @@ public sealed partial class PipelineStore
             return [.. ReadCandidates(command).Select(c => (c, decide(c, lookup)))];
         }, ct);
 
+    /// <summary>Candidates still waiting for their details, published (or first seen) at or after <paramref name="since"/>.</summary>
+    public Task<IReadOnlyList<Candidate>> ListPendingAsync(DateTimeOffset since, CancellationToken ct = default) =>
+        ReadAsync<IReadOnlyList<Candidate>>((connection, transaction) =>
+        {
+            using var command = Command(connection, transaction, $"""
+                SELECT {CandidateColumns} FROM candidate
+                WHERE details_status = 'pending' AND COALESCE(published_utc, first_seen_utc, added_utc) >= @since
+                ORDER BY COALESCE(published_utc, first_seen_utc, added_utc), ad_id
+                """, ("@since", (since)));
+            return ReadCandidates(command);
+        }, ct);
+
+    /// <summary>Runs <paramref name="work"/> with the repost lookup over the stored fingerprints, changing nothing.</summary>
+    public Task<T> WithRepostsAsync<T>(Func<RepostLookup, T> work, CancellationToken ct = default) =>
+        ReadAsync((connection, transaction) => work(Reposts(connection, transaction)), ct);
+
     /// <summary>Which of these IDs are already candidates.</summary>
     public Task<IReadOnlySet<string>> KnownIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
         ReadAsync<IReadOnlySet<string>>((connection, transaction) =>
@@ -279,7 +300,7 @@ public sealed partial class PipelineStore
             {
                 var decision = decide(candidate, lookup);
                 var state = decision.Verdict switch { Verdict.Kept => States.New, Verdict.Duplicate => States.Duplicate, _ => States.Filtered };
-                if (state == candidate.State && decision.Reason == candidate.DecisionReason)
+                if (state == candidate.State && decision.Reason == candidate.DecisionReason && SameSearches(decision.Matched, candidate.MatchedSearches))
                 {
                     continue;
                 }
@@ -295,6 +316,8 @@ public sealed partial class PipelineStore
             return changed;
         }, ct);
 
+    private static bool SameSearches(IReadOnlyList<SearchMatch> a, IReadOnlyList<SearchMatch> b) => a.SequenceEqual(b);
+
     // ---- Reading ----------------------------------------------------------------------------------------
 
     public Task<Candidate?> GetAsync(string id, CancellationToken ct = default) =>
@@ -305,7 +328,7 @@ public sealed partial class PipelineStore
     /// then the newest; the ads the hiding setting leaves out are in the "hidden" tab instead. Other tabs: most recently
     /// changed first.
     /// </summary>
-    public Task<IReadOnlyList<Candidate>> ListTabAsync(string tab, int limit, int offset, CancellationToken ct = default) =>
+    public Task<IReadOnlyList<Candidate>> ListTabAsync(string tab, int limit, int offset, CancellationToken ct = default, string? search = null) =>
         ReadAsync<IReadOnlyList<Candidate>>((connection, transaction) =>
         {
             var hidden = HiddenSql(ReadSettings(connection, transaction).Hide);
@@ -323,9 +346,17 @@ public sealed partial class PipelineStore
                   COALESCE(deadline_utc, last_publication_utc) NULLS LAST, published_utc DESC NULLS LAST, ad_id DESC
                   """
                 : "state_utc DESC, ad_id DESC";
+
+            // Only the ads one search kept: [{"id": "..."}] is contained in the recorded list when that search matched.
+            if (search is not null)
+            {
+                filter += " AND matched_searches @> @match";
+            }
+
             using var command = Command(connection, transaction,
                 $"SELECT {CandidateColumns} FROM candidate WHERE {filter} ORDER BY {order} LIMIT @limit OFFSET @offset",
-                ("@states", states), ("@limit", limit), ("@offset", offset));
+                ("@states", states), ("@limit", limit), ("@offset", offset),
+                ("@match", Json(search is null ? null : JsonSerializer.Serialize(new[] { new { id = search } }))));
             return ReadCandidates(command);
         }, ct);
 
@@ -711,6 +742,7 @@ public sealed partial class PipelineStore
                 HowToApply = Text(r, 59) is { } how ? JsonSerializer.Deserialize<HowToApply>(how, StoredJson) : null,
                 RedoNote = Text(r, 60),
                 CheckLabel = Text(r, 61),
+                MatchedSearches = Text(r, 62) is { } matched ? JsonSerializer.Deserialize<List<SearchMatch>>(matched, StoredJson) ?? [] : [],
             });
         }
 

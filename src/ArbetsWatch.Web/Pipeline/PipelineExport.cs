@@ -252,13 +252,14 @@ public static class PipelineExport
         SELECT ad_id, state, origin, added_utc, published_utc, deadline_utc, headline, employer, org_number, place, worktime,
                field_label, group_label, occupation_label, employment_type_label, duration_label,
                decision, decision_rule, decision_reason, duplicate_of, corrected_utc,
-               rating, rating_reason, rating_gaps::text, rated_utc, doc_status, doc_folder, doc_note, applied_utc, unpublished_utc, acted_utc, url
+               rating, rating_reason, rating_gaps::text, rated_utc, doc_status, doc_folder, doc_note, applied_utc, unpublished_utc, acted_utc, url,
+               (SELECT string_agg(m->>'name', '; ') FROM jsonb_array_elements(COALESCE(matched_searches, '[]')) m)
         FROM candidate ORDER BY added_utc, ad_id
         """,
         ["id", "state", "origin", "added", "published", "deadline", "headline", "employer", "org_number", "place", "worktime",
          "occupation_field", "occupation_group", "occupation", "employment_type", "duration",
          "decision", "rule", "reason", "duplicate_of", "corrected", "rating", "rating_reason", "rating_gaps", "rated",
-         "documents", "folder", "documents_note", "applied", "unpublished", "acted", "url"], ct);
+         "documents", "folder", "documents_note", "applied", "unpublished", "acted", "url", "matched_searches"], ct);
 
     /// <summary>RFC 4180 CSV, UTF-8 with a BOM and CRLF, times in UTC ISO 8601, formula-like cells prefixed with '.</summary>
     internal static long WriteCsv(NpgsqlConnection db, NpgsqlTransaction tx, Stream stream, string sql, string[] header, CancellationToken ct, params (string, object?)[] parameters)

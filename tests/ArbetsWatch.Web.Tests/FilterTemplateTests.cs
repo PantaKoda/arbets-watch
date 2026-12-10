@@ -36,23 +36,31 @@ public sealed class FilterTemplateTests
     private static IReadOnlyList<JsonObject> Templates() =>
         [.. ReadJson("ui", "src", "templates.json")["templates"]!.AsArray().Select(t => t!.AsObject())];
 
-    /// <summary>A template's rules with all of Sweden and every working time, as the interface would send them.</summary>
-    private static string WithPlaces(JsonObject template)
+    /// <summary>A template as the one search of a profile with all of Sweden and every working time, as the interface adds it.</summary>
+    private static string AsProfile(JsonObject template)
     {
-        var rules = template["rules"]!.DeepClone().AsObject();
-        rules["places"] = new JsonObject { ["allSweden"] = true };
-        rules["worktime"] = new JsonArray("full", "part", "none");
-        return rules.ToJsonString();
+        var search = template["search"]!.DeepClone().AsObject();
+        search["id"] = (string)template["id"]!;
+        search["name"] = (string)template["name"]!;
+        return new JsonObject
+        {
+            ["schema"] = WatchProfile.CurrentSchema,
+            ["places"] = new JsonObject { ["allSweden"] = true },
+            ["worktime"] = new JsonArray("full", "part", "none"),
+            ["searches"] = new JsonArray(search),
+        }.ToJsonString();
     }
 
-    private static WatchProfile Parse(JsonObject template)
+    private static WatchProfile ParseProfile(JsonObject template)
     {
-        Assert.True(WatchProfile.TryParse(WithPlaces(template), Places, out var profile, out var error), $"{template["id"]}: {error}");
+        Assert.True(WatchProfile.TryParse(AsProfile(template), Places, out var profile, out var error), $"{template["id"]}: {error}");
         return profile;
     }
 
+    private static SearchRule Parse(JsonObject template) => Assert.Single(ParseProfile(template).Searches);
+
     [Fact]
-    public void Every_template_is_a_rules_file_without_places_or_hours_that_passes_the_import_checks()
+    public void Every_template_is_one_search_that_passes_the_import_checks()
     {
         var templates = Templates();
         Assert.InRange(templates.Count, 14, 20);
@@ -60,9 +68,8 @@ public sealed class FilterTemplateTests
 
         foreach (var template in templates)
         {
-            var rules = template["rules"]!.AsObject();
-            Assert.False(rules.ContainsKey("places"), $"{template["id"]} sets places");
-            Assert.False(rules.ContainsKey("worktime"), $"{template["id"]} sets working hours");
+            var rules = template["search"]!.AsObject();
+            Assert.Equal(["description", "occupationGroups", "title"], rules.Select(r => r.Key).Union(["occupationGroups", "title", "description"]).Order(StringComparer.Ordinal));
             Assert.False(string.IsNullOrWhiteSpace((string?)template["name"]));
             Assert.False(string.IsNullOrWhiteSpace((string?)template["keeps"]));
             Assert.False(string.IsNullOrWhiteSpace((string?)template["leavesOut"]));
@@ -95,7 +102,7 @@ public sealed class FilterTemplateTests
         foreach (var template in Templates())
         {
             var profile = Parse(template);
-            foreach (var concept in new[] { profile.OccupationFields, profile.OccupationGroups, profile.EmploymentTypes, profile.Durations }.SelectMany(r => r.Concepts))
+            foreach (var concept in new[] { profile.OccupationFields, profile.OccupationGroups }.SelectMany(r => r.Concepts))
             {
                 Assert.True(known.TryGetValue(concept.Id, out var label), $"{template["id"]}: {concept.Id} is not in the taxonomy snapshot");
                 Assert.Equal(label, concept.Label);
@@ -122,10 +129,10 @@ public sealed class FilterTemplateTests
 
         foreach (var template in Templates())
         {
-            var profile = Parse(template);
+            var profile = ParseProfile(template);
             var ads = new Dictionary<string, AdFacts>(StringComparer.Ordinal);
             var capped = false;
-            foreach (var group in profile.OccupationGroups.Concepts)
+            foreach (var group in profile.Searches[0].OccupationGroups.Concepts)
             {
                 if (!cache.TryGetValue(group.Id, out var list))
                 {

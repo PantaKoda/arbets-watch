@@ -1,5 +1,5 @@
 {
-  "about": "Example filter sets to start from and adapt. Each template's rules are a rules file without places and working hours. Concept IDs come from the JobTech taxonomy (ui/scripts/occupation-taxonomy.json).",
+  "about": "Example job searches to start from and adapt. Each template is one search: occupation groups and title and text words, without places, working hours or other shared rules. Concept IDs come from the JobTech taxonomy (ui/scripts/occupation-taxonomy.json).",
   "taxonomyVersion": 32,
   "groups": [
     { "id": "it", "label": "IT and data" },
@@ -13,8 +13,7 @@
       "name": "Data science and machine learning",
       "keeps": "Data scientists, machine learning and AI engineers, statisticians.",
       "leavesOut": "Data and BI analysts, and AI jobs whose title doesn't say so.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -37,8 +36,7 @@
       "name": "C# and .NET developer",
       "keeps": "Developer ads that mention C# or .NET in the text.",
       "leavesOut": "Developer ads that name neither, and C# jobs filed outside the developer groups.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -56,8 +54,7 @@
       "name": "Python developer",
       "keeps": "Developer, test and IT specialist ads that mention Python in the text.",
       "leavesOut": "Ads that don't mention Python, and Python jobs filed as research or analysis.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -76,8 +73,7 @@
       "name": "Data engineering",
       "keeps": "Data engineers, analytics engineers, BI developers, and data platform, integration and warehouse roles.",
       "leavesOut": "General developer ads that only mention data in passing.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -99,8 +95,7 @@
       "name": "IT technician and support",
       "keeps": "IT support, helpdesk and IT operations technicians.",
       "leavesOut": "Network specialists (see Networking) and system administrators.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -116,8 +111,7 @@
       "name": "Networking",
       "keeps": "Network technicians and engineers, and IT jobs with network in the title.",
       "leavesOut": "Telecom and fibre installation, and system jobs without network in the title.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -139,8 +133,7 @@
       "name": "Warehouse worker",
       "keeps": "Warehouse and terminal staff, order pickers and forklift drivers.",
       "leavesOut": "Warehouse managers and team leaders.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -157,8 +150,7 @@
       "name": "Driver and delivery",
       "keeps": "Lorry and van drivers, couriers and postal delivery.",
       "leavesOut": "Bus and taxi driving, which need their own licences.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -176,8 +168,7 @@
       "name": "Factory and production",
       "keeps": "Machine operators, assemblers, packers and other factory work.",
       "leavesOut": "Supervisors, and skilled trades such as welding and CNC work.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -200,8 +191,7 @@
       "name": "Construction worker",
       "keeps": "Labourers, groundworkers, concrete workers and scaffolders.",
       "leavesOut": "Trades that need a certificate, such as electricians and plumbers, and site managers.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -221,8 +211,7 @@
       "name": "Recycling and waste collection",
       "keeps": "Waste collection, recycling and sorting; in winter also snow clearing.",
       "leavesOut": "Lorry driving on its own (see Driver and delivery).",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [{ "id": "X7HR_rZK_4wj", "label": "Renhållnings- och återvinningsarbetare" }]
@@ -236,8 +225,7 @@
       "name": "Cleaner",
       "keeps": "Office, home and hotel cleaning, window cleaning and car valeting.",
       "leavesOut": "Cleaning supervisors, and household services such as nannies and babysitters.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -254,8 +242,7 @@
       "name": "Restaurant and kitchen assistant",
       "keeps": "Kitchen and restaurant assistants, dishwashers, café staff and waiters.",
       "leavesOut": "The cooks' occupation group and restaurant managers. A cook ad filed as kitchen help still comes through.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -274,8 +261,7 @@
       "name": "Shop assistant",
       "keeps": "Shop and supermarket staff, and checkout work.",
       "leavesOut": "Store managers and team leaders, car sales, and business-to-business sales.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -293,8 +279,7 @@
       "name": "Care assistant",
       "keeps": "Care assistants, personal assistants and support workers.",
       "leavesOut": "Assistant nurse (undersköterska) jobs, which need the protected title, and nurses.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [
@@ -312,8 +297,7 @@
       "name": "Caretaker and janitor",
       "keeps": "Property caretakers, janitors and other service work.",
       "leavesOut": "Property managers, and electricians and other trades.",
-      "rules": {
-        "schema": 1,
+      "search": {
         "occupationGroups": {
           "mode": "keepOnly",
           "concepts": [

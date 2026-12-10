@@ -405,6 +405,65 @@ public sealed class HostingTests
     }
 
     [Fact]
+    public async Task Searches_reach_the_lists_and_the_worker_and_old_rule_files_still_save()
+    {
+        await using var web = await PrivateAsync();
+        var pipeline = web.Pipeline!;
+
+        // A script that still posts a schema 1 file is accepted; the rules come back in today's form, as one search.
+        var old = await web.Http.PostAsJsonAsync("/api/pipeline/profile", new
+        {
+            profile = new { schema = 1, places = new { municipalities = new[] { WebFixture.Goteborg } }, worktime = new[] { "full" }, title = new { require = new[] { "utvecklare" } } },
+            baseVersion = 0,
+        });
+        Assert.Equal(HttpStatusCode.OK, old.StatusCode);
+        var stored = (await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/profile")).GetProperty("profile");
+        Assert.Equal(2, stored.GetProperty("schema").GetInt32());
+        Assert.Equal("My search", stored.GetProperty("searches")[0].GetProperty("name").GetString());
+
+        var profile = new
+        {
+            schema = 2,
+            places = new { municipalities = new[] { WebFixture.Goteborg } },
+            worktime = new[] { "full" },
+            searches = new object[]
+            {
+                new { id = "dev", name = "Developer", title = new { require = new[] { "utvecklare" } } },
+                new { id = "warehouse", name = "Warehouse", title = new { require = new[] { "lager" } } },
+            },
+        };
+        var preview = await web.Http.PostAsJsonAsync("/api/pipeline/profile/preview", new { profile, days = 7 });
+        var total = (await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("total");
+        Assert.Equal(["dev", "warehouse"], total.GetProperty("perSearch").EnumerateArray().Select(s => s.GetProperty("id").GetString()));
+        Assert.Equal(HttpStatusCode.OK, (await web.Http.PostAsJsonAsync("/api/pipeline/profile", new { profile, baseVersion = 1 })).StatusCode);
+
+        await Task.Delay(5);
+        var now = DateTimeOffset.UtcNow;
+        await web.Store.CommitBatchAsync(
+            [WebFixture.Ad("5100", "Utvecklare") with { ChangedUtc = now }, WebFixture.Ad("5101", "Lagerarbetare") with { ChangedUtc = now }],
+            Core.Filtering.AdFilter.Default, now, now);
+        web.Facts.Known["5100"] = PipelineHarness.FactsFor("5100", headline: "Utvecklare");
+        web.Facts.Known["5101"] = PipelineHarness.FactsFor("5101", headline: "Lagerarbetare");
+        await pipeline.FeedAsync();
+        await pipeline.FetchDetailsAsync();
+
+        var review = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=review");
+        var labels = review.GetProperty("items").EnumerateArray()
+            .ToDictionary(i => i.GetProperty("id").GetString()!, i => i.GetProperty("matchedSearches")[0].GetProperty("name").GetString());
+        Assert.Equal("Developer", labels["5100"]);
+        Assert.Equal("Warehouse", labels["5101"]);
+
+        var onlyWarehouse = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=review&search=warehouse");
+        Assert.Equal("5101", Assert.Single(onlyWarehouse.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await web.Http.GetAsync("/api/pipeline/candidates?tab=review&search=Not%20an%20id")).StatusCode);
+
+        var claim = await web.Http.SendAsync(Request("POST", "/api/worker/triage/claim", """{"claimId":"claim-87654321","max":5}""", Triage));
+        var claimed = (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()
+            .ToDictionary(i => i.GetProperty("id").GetString()!, i => i.GetProperty("matchedSearches")[0].GetProperty("id").GetString());
+        Assert.Equal("warehouse", claimed["5101"]);
+    }
+
+    [Fact]
     public async Task Preferences_settings_history_and_the_data_set_work_over_the_api_and_refuse_bad_input()
     {
         await using var web = await PrivateAsync();

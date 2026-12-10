@@ -170,6 +170,9 @@ public sealed record Candidate
     /// <summary>The owner's label from a weekly check of hidden ads: hide_ok or should_show.</summary>
     public string? CheckLabel { get; init; }
 
+    /// <summary>The searches the ad passed when it was last decided (all of them); empty with no searches, or when dropped.</summary>
+    public IReadOnlyList<SearchMatch> MatchedSearches { get; init; } = [];
+
     /// <summary>What the rules see; facts only when JobSearch answered.</summary>
     public RuleInput ToRuleInput() => new()
     {

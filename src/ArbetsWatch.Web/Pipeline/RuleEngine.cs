@@ -40,10 +40,22 @@ public enum Verdict
     Duplicate,
 }
 
+/// <summary>A search an ad passed, by its ID and its name when the decision was made.</summary>
+public sealed record SearchMatch(string Id, string Name);
+
 /// <summary>One decision: kept or dropped, by which rule, why in a sentence, and for a repost the first ad.</summary>
 public sealed record RuleDecision(Verdict Verdict, string Rule, string Reason, string? DuplicateOf = null)
 {
     public bool Kept => Verdict == Verdict.Kept;
+
+    /// <summary>The searches the ad passed (kept ads and reposts); empty when the profile has no searches.</summary>
+    public IReadOnlyList<SearchMatch> Matched { get; init; } = [];
+
+    /// <summary>
+    /// Kept only because a rule that could still drop it was skipped for want of details (its occupation not known, or
+    /// its text not fetched yet). Fetching the details may drop it; a dropped ad is never unsure.
+    /// </summary>
+    public bool Unsure { get; init; }
 }
 
 /// <summary>An earlier ad by the same employer with the same normalised title.</summary>
@@ -75,9 +87,17 @@ public static class RuleEngine
         ("titleRequire", "Title requires"),
         ("descriptionExclude", "Description excludes"),
         ("descriptionRequire", "Description requires"),
+        ("searches", "Matched none of your searches"),
         ("repost", "Repost"),
     ];
 
+    /// <summary>
+    /// Places and working hours, the other shared rules (employment, employer, requirements) and each search; the ad is
+    /// kept when it passes every shared rule and at least one search, then repost detection runs. The rule named for a
+    /// drop is the first failing one in <see cref="Rules"/> order, a search counting as its own rules: with one search
+    /// this is exactly the decision a single rule set made before searches existed. With several searches a miss of all
+    /// of them is "searches", naming the nearest one; a failing shared rule is named before it.
+    /// </summary>
     public static RuleDecision Evaluate(WatchProfile profile, RuleInput ad, PlaceCatalog places, RepostLookup? reposts)
     {
         var filter = profile.ToFilter();
@@ -94,124 +114,47 @@ public static class RuleEngine
         var facts = ad.Facts;
         var notes = new List<string>();
         var checks = new List<string>();
+        var shared = SharedRules(profile, ad, facts, notes, checks, out var unsure);
 
-        if (ConceptCheck(profile.OccupationFields, facts?.OccupationField, facts is null, "occupationField", "occupation field", notes, checks) is { } field)
+        var matched = new List<SearchMatch>();
+        if (profile.Searches.Count == 0)
         {
-            return field;
-        }
-
-        if (ConceptCheck(profile.OccupationGroups, facts?.OccupationGroup, facts is null, "occupationGroup", "occupation group", notes, checks) is { } group)
-        {
-            return group;
-        }
-
-        if (ConceptCheck(profile.EmploymentTypes, facts?.EmploymentType, facts is null, "employmentType", "employment type", notes, checks) is { } employment)
-        {
-            return employment;
-        }
-
-        if (ConceptCheck(profile.Durations, facts?.Duration, facts is null, "duration", "duration", notes, checks) is { } duration)
-        {
-            return duration;
-        }
-
-        if (profile.ExcludeEmployers.Count > 0)
-        {
-            var name = Fold(facts?.Employer ?? ad.Employer ?? string.Empty);
-            foreach (var entry in profile.ExcludeEmployers)
+            if (shared is not null)
             {
-                if (AdFactsParser.OrgNumber(entry) is { } org)
-                {
-                    if (facts?.OrgNumber == org)
-                    {
-                        return Drop("employer", $"Dropped: the employer's organisation number {FormatOrg(org)} is on the exclude list.");
-                    }
-                }
-                else if (name.Length > 0 && name.Contains(Fold(entry), StringComparison.Ordinal))
-                {
-                    return Drop("employer", $"Dropped: the employer {Quote(facts?.Employer ?? ad.Employer)} matches {Quote(entry)} on the exclude list.");
-                }
-            }
-
-            checks.Add("employer not excluded");
-        }
-
-        if (profile.DropIfDrivingLicenceRequired)
-        {
-            if (facts is null)
-            {
-                notes.Add("driving licence not checked");
-            }
-            else if (facts.DrivingLicenceRequired == true)
-            {
-                return Drop("drivingLicence", "Dropped: the ad requires a driving licence.");
-            }
-            else
-            {
-                checks.Add("no driving licence required");
+                return shared;
             }
         }
-
-        if (profile.DropIfExperienceRequired)
+        else
         {
-            if (facts is null)
+            var trials = profile.Searches.Select(s => TrySearch(s, ad, facts)).ToList();
+            var passed = trials.Where(t => t.Drop is null).ToList();
+            if (passed.Count == 0)
             {
-                notes.Add("experience not checked");
+                var nearest = trials.OrderByDescending(t => t.Passed).First();
+                var missed = trials.Count == 1
+                    ? trials[0].Drop!
+                    : Drop("searches",
+                        $"Dropped: matched none of your {trials.Count} searches. Nearest, {Quote(nearest.Search.Name)}: {Lower(nearest.Drop!.Reason["Dropped: ".Length..])}");
+                return shared is not null && Position(shared.Rule) < Position(missed.Rule) ? shared : missed;
             }
-            else if (facts.ExperienceRequired == true)
-            {
-                return Drop("experience", "Dropped: the ad requires previous experience.");
-            }
-            else
-            {
-                checks.Add("no experience required");
-            }
-        }
 
-        var title = Fold(facts?.Headline ?? ad.Headline);
-        if (profile.Title.Exclude.FirstOrDefault(w => title.Contains(Fold(w), StringComparison.Ordinal)) is { } titleBad)
-        {
-            return Drop("titleExclude", $"Dropped: the title contains {Quote(titleBad)}.");
-        }
+            if (shared is not null)
+            {
+                return shared;
+            }
 
-        if (profile.Title.Require.Count > 0)
-        {
-            if (profile.Title.Require.FirstOrDefault(w => title.Contains(Fold(w), StringComparison.Ordinal)) is { } titleGood)
-            {
-                checks.Add($"title has {Quote(titleGood)}");
-            }
-            else
-            {
-                return Drop("titleRequire", $"Dropped: the title has none of {List(profile.Title.Require)}.");
-            }
-        }
+            matched.AddRange(passed.Select(t => new SearchMatch(t.Search.Id, t.Search.Name)));
 
-        if (profile.Description.Exclude.Count > 0 || profile.Description.Require.Count > 0)
-        {
-            if (facts?.Description is null)
+            // Kept for sure once one search passed on everything it checks; otherwise every pass hangs on a skipped rule.
+            var sure = passed.FirstOrDefault(t => !t.Unsure);
+            unsure |= sure is null;
+            foreach (var t in passed)
             {
-                notes.Add("description not checked");
+                checks.Add(t.Checks.Count == 0 ? $"matches {Quote(t.Search.Name)}" : $"matches {Quote(t.Search.Name)} ({string.Join(", ", t.Checks)})");
             }
-            else
-            {
-                var text = Fold(facts.Description);
-                if (profile.Description.Exclude.FirstOrDefault(w => text.Contains(Fold(w), StringComparison.Ordinal)) is { } bad)
-                {
-                    return Drop("descriptionExclude", $"Dropped: the description contains {Quote(bad)}.");
-                }
 
-                if (profile.Description.Require.Count > 0)
-                {
-                    if (profile.Description.Require.FirstOrDefault(w => text.Contains(Fold(w), StringComparison.Ordinal)) is { } good)
-                    {
-                        checks.Add($"description has {Quote(good)}");
-                    }
-                    else
-                    {
-                        return Drop("descriptionRequire", $"Dropped: the description has none of {List(profile.Description.Require)}.");
-                    }
-                }
-            }
+            var noted = sure ?? passed[0];
+            notes.AddRange(noted.Notes.Select(n => passed.Count == 1 ? n : $"{n} for {Quote(noted.Search.Name)}"));
         }
 
         if (profile.Repost.Enabled && reposts is not null)
@@ -224,7 +167,10 @@ public static class RuleEngine
             {
                 return new RuleDecision(Verdict.Duplicate, "repost",
                     $"Duplicate: the same employer ({FormatOrg(org)}) posted {Quote(facts.Headline ?? ad.Headline)} as ad {first.AdId} on {Day(first.When)}, within {profile.Repost.Days} days.",
-                    first.AdId);
+                    first.AdId)
+                {
+                    Matched = matched,
+                };
             }
         }
 
@@ -247,8 +193,96 @@ public static class RuleEngine
             reason.Append(" Not checked: ").Append(string.Join(", ", notes)).Append('.');
         }
 
-        return new RuleDecision(Verdict.Kept, "kept", reason.ToString());
+        return new RuleDecision(Verdict.Kept, "kept", reason.ToString()) { Matched = matched, Unsure = unsure };
     }
+
+    private static int Position(string rule)
+    {
+        for (var i = 0; i < Rules.Count; i++)
+        {
+            if (Rules[i].Id == rule)
+            {
+                return i;
+            }
+        }
+
+        return Rules.Count;
+    }
+
+    /// <summary>The shared rules after places and hours, in order: the first that drops the ad, or null.</summary>
+    private static RuleDecision? SharedRules(WatchProfile profile, RuleInput ad, AdFacts? facts, List<string> notes, List<string> checks, out bool unsure)
+    {
+        unsure = facts is null && (profile.EmploymentTypes.Active || profile.Durations.Active);
+        if (ConceptCheck(profile.EmploymentTypes, facts?.EmploymentType, facts is null, "employmentType", "employment type", notes, checks) is { } employment)
+        {
+            return employment;
+        }
+
+        if (ConceptCheck(profile.Durations, facts?.Duration, facts is null, "duration", "duration", notes, checks) is { } duration)
+        {
+            return duration;
+        }
+
+        if (profile.ExcludeEmployers.Count > 0)
+        {
+            var name = Fold(facts?.Employer ?? ad.Employer ?? string.Empty);
+            foreach (var entry in profile.ExcludeEmployers)
+            {
+                if (AdFactsParser.OrgNumber(entry) is { } org)
+                {
+                    unsure |= facts is null;
+                    if (facts?.OrgNumber == org)
+                    {
+                        return Drop("employer", $"Dropped: the employer's organisation number {FormatOrg(org)} is on the exclude list.");
+                    }
+                }
+                else if (name.Length > 0 && name.Contains(Fold(entry), StringComparison.Ordinal))
+                {
+                    return Drop("employer", $"Dropped: the employer {Quote(facts?.Employer ?? ad.Employer)} matches {Quote(entry)} on the exclude list.");
+                }
+            }
+
+            checks.Add("employer not excluded");
+        }
+
+        if (profile.DropIfDrivingLicenceRequired)
+        {
+            if (facts is null)
+            {
+                notes.Add("driving licence not checked");
+                unsure = true;
+            }
+            else if (facts.DrivingLicenceRequired == true)
+            {
+                return Drop("drivingLicence", "Dropped: the ad requires a driving licence.");
+            }
+            else
+            {
+                checks.Add("no driving licence required");
+            }
+        }
+
+        if (profile.DropIfExperienceRequired)
+        {
+            if (facts is null)
+            {
+                notes.Add("experience not checked");
+                unsure = true;
+            }
+            else if (facts.ExperienceRequired == true)
+            {
+                return Drop("experience", "Dropped: the ad requires previous experience.");
+            }
+            else
+            {
+                checks.Add("no experience required");
+            }
+        }
+
+        return null;
+    }
+
+    private static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 
     /// <summary>The title as repost detection compares it: lower case, letters and digits only, single spaces.</summary>
     public static string HeadlineKey(string headline)
@@ -279,6 +313,99 @@ public static class RuleEngine
     public static string Fold(string text) => text.Normalize(NormalizationForm.FormC).ToLowerInvariant();
 
     public static string RuleName(string id) => Rules.FirstOrDefault(r => r.Id == id).Name ?? (id == "kept" ? "Kept" : id);
+
+    /// <summary>How far an ad got through one search, and what was and wasn't checked.</summary>
+    private sealed class SearchTrial(SearchRule search)
+    {
+        public SearchRule Search { get; } = search;
+
+        public RuleDecision? Drop { get; set; }
+
+        /// <summary>Rules passed before the one that dropped it: the nearest miss is the search that got furthest.</summary>
+        public int Passed { get; set; }
+
+        public List<string> Checks { get; } = [];
+
+        public List<string> Notes { get; } = [];
+
+        public bool Unsure { get; set; }
+    }
+
+    private static SearchTrial TrySearch(SearchRule search, RuleInput ad, AdFacts? facts)
+    {
+        var trial = new SearchTrial(search);
+        foreach (var (rule, value, id, what) in new[]
+                 {
+                     (search.OccupationFields, facts?.OccupationField, "occupationField", "occupation field"),
+                     (search.OccupationGroups, facts?.OccupationGroup, "occupationGroup", "occupation group"),
+                 })
+        {
+            trial.Unsure |= rule.Active && facts is null;
+            if (ConceptCheck(rule, value, facts is null, id, what, trial.Notes, trial.Checks) is { } drop)
+            {
+                trial.Drop = drop;
+                return trial;
+            }
+
+            trial.Passed++;
+        }
+
+        var title = Fold(facts?.Headline ?? ad.Headline);
+        if (search.Title.Exclude.FirstOrDefault(w => title.Contains(Fold(w), StringComparison.Ordinal)) is { } titleBad)
+        {
+            trial.Drop = Drop("titleExclude", $"Dropped: the title contains {Quote(titleBad)}.");
+            return trial;
+        }
+
+        trial.Passed++;
+        if (search.Title.Require.Count > 0)
+        {
+            if (search.Title.Require.FirstOrDefault(w => title.Contains(Fold(w), StringComparison.Ordinal)) is { } titleGood)
+            {
+                trial.Checks.Add($"title has {Quote(titleGood)}");
+            }
+            else
+            {
+                trial.Drop = Drop("titleRequire", $"Dropped: the title has none of {List(search.Title.Require)}.");
+                return trial;
+            }
+        }
+
+        trial.Passed++;
+        if (search.Description.Exclude.Count > 0 || search.Description.Require.Count > 0)
+        {
+            if (facts?.Description is null)
+            {
+                trial.Notes.Add("description not checked");
+                trial.Unsure = true;
+            }
+            else
+            {
+                var text = Fold(facts.Description);
+                if (search.Description.Exclude.FirstOrDefault(w => text.Contains(Fold(w), StringComparison.Ordinal)) is { } bad)
+                {
+                    trial.Drop = Drop("descriptionExclude", $"Dropped: the description contains {Quote(bad)}.");
+                    return trial;
+                }
+
+                trial.Passed++;
+                if (search.Description.Require.Count > 0)
+                {
+                    if (search.Description.Require.FirstOrDefault(w => text.Contains(Fold(w), StringComparison.Ordinal)) is { } good)
+                    {
+                        trial.Checks.Add($"description has {Quote(good)}");
+                    }
+                    else
+                    {
+                        trial.Drop = Drop("descriptionRequire", $"Dropped: the description has none of {List(search.Description.Require)}.");
+                        return trial;
+                    }
+                }
+            }
+        }
+
+        return trial;
+    }
 
     private static RuleDecision? ConceptCheck(ConceptRule rule, Concept? value, bool noDetails, string id, string what, List<string> notes, List<string> checks)
     {
@@ -314,6 +441,7 @@ public static class RuleEngine
 
         return null;
     }
+
 
     private static RuleDecision Drop(string rule, string reason) => new(Verdict.Dropped, rule, reason);
 

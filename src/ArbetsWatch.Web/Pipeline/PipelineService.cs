@@ -22,14 +22,35 @@ public sealed record PreviewResult(
     int NotYetCandidates,
     IReadOnlyList<PreviewSample> KeptSamples,
     IReadOnlyList<PreviewSample> DroppedSamples,
-    EarlierEstimate Earlier);
+    EarlierEstimate Earlier,
+    PreviewTotal Total);
 
 /// <summary>
-/// The draft applied to the period's ads that never entered the inbox (those a re-run would take in), on what the cache
-/// knows: title, place, hours and employer name. Rules needing details are not checked here, so this is an estimate;
-/// a re-run fetches the details and decides them for real.
+/// The period's ads that never entered the inbox (those a re-run would take in), decided with every rule on the facts
+/// the mirror keeps for them. Only their text isn't known until a re-run fetches it.
 /// </summary>
 public sealed record EarlierEstimate(int Ads, int Kept, IReadOnlyList<(string Rule, int Count)> PerRule, IReadOnlyList<PreviewSample> DroppedSamples);
+
+/// <summary>How many ads a search keeps (an ad several searches keep counts in each).</summary>
+public sealed record SearchCount(string Id, string Name, int Kept);
+
+/// <summary>
+/// Every ad of the period at once, each counted once: those decided in the pipeline, those waiting for details and
+/// those a re-run would add. <see cref="Kept"/> is what saving and re-running keeps; <see cref="Unsure"/> of them pass
+/// only because a rule couldn't be checked yet (their occupation isn't known, or their text isn't fetched), so the true
+/// number lies between <c>Kept - Unsure</c> and <c>Kept</c>.
+/// </summary>
+public sealed record PreviewTotal(
+    int Ads,
+    int Kept,
+    int Unsure,
+    int Dropped,
+    int Duplicates,
+    IReadOnlyList<(string Rule, int Count)> PerRule,
+    IReadOnlyList<SearchCount> PerSearch,
+    int FactsUnknown,
+    int TextUnknown,
+    IReadOnlyList<PreviewSample> KeptSamples);
 
 /// <summary>
 /// Runs the pipeline: takes new ads from the cache after each refresh, fetches their details, decides them with the
@@ -184,6 +205,7 @@ public sealed class PipelineService : IAsyncDisposable
             var lastPrune = await Store.GetMetaAsync(MetaKeys.LastPruneUtc, ct).ConfigureAwait(false);
             if (!long.TryParse(lastPrune, NumberStyles.None, CultureInfo.InvariantCulture, out var ms) || now - PipelineStore.FromMs(ms) >= PruneEvery)
             {
+                await Store.PruneFacetsAsync(now, ct).ConfigureAwait(false);
                 var done = await Store.PruneAsync(await Store.GetRetentionAsync(ct).ConfigureAwait(false), now, includeUnexported: false, ct).ConfigureAwait(false);
                 if (done.Total > 0 || done.HeldBackUnexported > 0)
                 {
@@ -404,7 +426,10 @@ public sealed class PipelineService : IAsyncDisposable
 
     /// <summary>
     /// What <paramref name="draft"/> would decide for the ads of the last <paramref name="days"/> days, without changing
-    /// anything. The same function and inputs as the re-run, so the re-run after saving gives exactly these decisions.
+    /// anything, through the same rule function as intake and re-run. Ads with details are decided exactly as the re-run
+    /// decides them. Ads still waiting for details, and the mirror's ads a re-run would add, are decided on the facts the
+    /// mirror keeps (occupation, employment, organisation number, requirements), with the same repost lookup; only their
+    /// text is unknown until it is fetched, and the answer says how many kept ads hang on that.
     /// </summary>
     public async Task<PreviewResult> PreviewAsync(WatchProfile draft, int days, CancellationToken ct = default)
     {
@@ -412,23 +437,69 @@ public sealed class PipelineService : IAsyncDisposable
         var since = now.AddDays(-days);
         var evaluated = await Store.EvaluateAsync(since, Decider(draft), ct).ConfigureAwait(false);
 
-        var perRule = RuleEngine.Rules
-            .Select(r => (r.Id, evaluated.Count(e => !e.Decision.Kept && e.Decision.Rule == r.Id)))
-            .Where(r => r.Item2 > 0)
-            .ToList();
         var reevaluable = evaluated.Where(e => e.Candidate.State is States.New or States.Filtered or States.Duplicate && e.Candidate.CorrectedUtc is null).ToList();
         var wouldChange = reevaluable.Count(e => StateFor(e.Decision) != e.Candidate.State);
-        var pending = (await Store.CountStatesAsync(ct).ConfigureAwait(false))[States.Pending];
+        var awaiting = (await Store.CountStatesAsync(ct).ConfigureAwait(false))[States.Pending];
+
+        // Not decided yet: waiting for details, or not in the pipeline at all. Both are decided on the mirror's facts.
+        var pending = await Store.ListPendingAsync(since, ct).ConfigureAwait(false);
         var missing = await CacheAdsNotInPipelineAsync(draft.ToFilter(), since, now, ct).ConfigureAwait(false);
-        var earlier = missing
-            .Select(row => (Row: row, Decision: RuleEngine.Evaluate(draft, ToNewCandidate(row).ToRuleInput(), _places, reposts: null)))
+        var facets = await Store.GetFacetsAsync([.. pending.Select(c => c.Id), .. missing.Select(r => r.Ad.Id)], ct).ConfigureAwait(false);
+        var undecided = pending
+            .Select(c => (Sample: new PreviewSample(c.Id, c.Headline, c.Employer, c.Place, string.Empty, string.Empty), Input: c.ToRuleInput(), Earlier: false))
+            .Concat(missing.Select(r => (Sample: new PreviewSample(r.Ad.Id, r.Ad.Headline, r.Ad.Employer, DisplayText.Place(r.Ad), string.Empty, string.Empty),
+                Input: ToNewCandidate(r).ToRuleInput(), Earlier: true)))
+            .Select(u => u with
+            {
+                Input = u.Input with { Facts = facets.TryGetValue(u.Input.Id, out var f) ? f.ToFacts(u.Input.Headline, u.Input.Employer) : null },
+            })
+            .OrderBy(u => u.Input.When).ThenBy(u => u.Input.Id, StringComparer.Ordinal)
             .ToList();
+
+        // Repost detection sees the stored fingerprints and, as a re-run would record them one by one, these ads' own.
+        var extra = undecided
+            .Where(u => u.Input.Facts?.OrgNumber is not null)
+            .Select(u => (u.Input.Id, Org: u.Input.Facts!.OrgNumber!, Key: RuleEngine.HeadlineKey(u.Input.Headline), At: u.Input.When))
+            .ToLookup(x => (x.Org, x.Key));
+        var decided = await Store.WithRepostsAsync(stored =>
+        {
+            RepostLookup lookup = (adId, org, key, from, when) =>
+            {
+                var mine = extra[(org, key)]
+                    .Where(x => x.Id != adId && x.At >= from && (x.At < when || (x.At == when && string.CompareOrdinal(x.Id, adId) < 0)))
+                    .OrderBy(x => x.At).ThenBy(x => x.Id, StringComparer.Ordinal)
+                    .Select(x => new RepostMatch(x.Id, x.At))
+                    .FirstOrDefault();
+                var theirs = stored(adId, org, key, from, when);
+                return mine is null ? theirs
+                    : theirs is null ? mine
+                    : theirs.When < mine.When || (theirs.When == mine.When && string.CompareOrdinal(theirs.AdId, mine.AdId) < 0) ? theirs : mine;
+            };
+            return undecided.Select(u => (u.Sample, u.Input, u.Earlier, Decision: RuleEngine.Evaluate(draft, u.Input, _places, lookup))).ToList();
+        }, ct).ConfigureAwait(false);
+
+        var earlier = decided.Where(d => d.Earlier).ToList();
         var estimate = new EarlierEstimate(
             earlier.Count,
             earlier.Count(e => e.Decision.Kept),
-            [.. RuleEngine.Rules.Select(r => (r.Id, earlier.Count(e => !e.Decision.Kept && e.Decision.Rule == r.Id))).Where(r => r.Item2 > 0)],
-            [.. earlier.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Row.Ad.PublishedUtc).Take(15)
-                .Select(e => new PreviewSample(e.Row.Ad.Id, e.Row.Ad.Headline, e.Row.Ad.Employer, DisplayText.Place(e.Row.Ad), e.Decision.Rule, e.Decision.Reason))]);
+            PerRule(earlier.Select(e => e.Decision)),
+            [.. earlier.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Input.When).Take(15)
+                .Select(e => e.Sample with { Rule = e.Decision.Rule, Reason = e.Decision.Reason })]);
+
+        var all = evaluated.Select(e => (When: e.Candidate.PublishedUtc ?? e.Candidate.FirstSeenUtc ?? e.Candidate.AddedUtc, Sample: Sample(e), e.Decision))
+            .Concat(decided.Select(d => (When: d.Input.When, Sample: d.Sample with { Rule = d.Decision.Rule, Reason = d.Decision.Reason }, d.Decision)))
+            .ToList();
+        var total = new PreviewTotal(
+            all.Count,
+            all.Count(a => a.Decision.Kept),
+            all.Count(a => a.Decision.Kept && a.Decision.Unsure),
+            all.Count(a => a.Decision.Verdict == Verdict.Dropped),
+            all.Count(a => a.Decision.Verdict == Verdict.Duplicate),
+            PerRule(all.Select(a => a.Decision)),
+            [.. draft.Searches.Select(s => new SearchCount(s.Id, s.Name, all.Count(a => a.Decision.Kept && a.Decision.Matched.Any(m => m.Id == s.Id))))],
+            decided.Count(d => d.Input.Facts is null),
+            decided.Count(d => d.Input.Facts is not null),
+            [.. all.Where(a => a.Decision.Kept).OrderByDescending(a => a.When).Take(12).Select(a => a.Sample)]);
 
         return new PreviewResult(
             days,
@@ -436,15 +507,23 @@ public sealed class PipelineService : IAsyncDisposable
             evaluated.Count(e => e.Decision.Kept),
             evaluated.Count(e => e.Decision.Verdict == Verdict.Dropped),
             evaluated.Count(e => e.Decision.Verdict == Verdict.Duplicate),
-            perRule,
+            PerRule(evaluated.Select(e => e.Decision)),
             wouldChange,
             evaluated.Count - reevaluable.Count,
-            pending,
+            awaiting,
             missing.Count,
             [.. evaluated.Where(e => e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(12).Select(Sample)],
-            [.. evaluated.Where(e => !e.Decision.Kept).OrderByDescending(e => e.Candidate.PublishedUtc).Take(25).Select(Sample)],
-            estimate);
+            [.. all.Where(a => !a.Decision.Kept).OrderByDescending(a => a.When).Take(25).Select(a => a.Sample)],
+            estimate,
+            total);
     }
+
+    private static List<(string Rule, int Count)> PerRule(IEnumerable<RuleDecision> decisions)
+    {
+        var list = decisions.Where(d => !d.Kept).ToList();
+        return [.. RuleEngine.Rules.Select(r => (r.Id, list.Count(d => d.Rule == r.Id))).Where(r => r.Item2 > 0)];
+    }
+
 
     /// <summary>
     /// The explicit backfill: decides again the untouched candidates of the last <paramref name="days"/> days with the

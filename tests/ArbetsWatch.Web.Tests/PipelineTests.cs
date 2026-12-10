@@ -218,11 +218,7 @@ public sealed class PipelineTests
         await h.ArriveAsync(Ad("705", headline: "Sjuksköterska", published: h.Time.Now));
         await h.SettleAsync();
 
-        var draft = GothenburgProfile with
-        {
-            Title = new KeywordRule { Exclude = ["senior"] },
-            OccupationFields = new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] },
-        };
+        var draft = GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["senior"] }, fields: new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] });
         Assert.True(WatchProfile.TryNormalize(draft, Places, out draft, out _));
         var before = await h.Store.CountStatesAsync();
 
@@ -254,7 +250,7 @@ public sealed class PipelineTests
     public async Task The_preview_estimates_earlier_ads_that_never_entered_the_inbox_without_changing_anything()
     {
         await using var h = await StartedAsync();
-        var draft = GothenburgProfile with { Title = new KeywordRule { Exclude = ["system"] } };
+        var draft = GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] });
         Assert.True(WatchProfile.TryNormalize(draft, Places, out draft, out _));
 
         var preview = await h.Service.PreviewAsync(draft, 7);
@@ -273,7 +269,7 @@ public sealed class PipelineTests
         await using var h = await WithArrivalsAsync(null, "800", "801");
         await h.Store.ActAsync("801", "prepare", 1, h.Time.Now);
 
-        await h.SaveProfileAsync(GothenburgProfile with { Title = new KeywordRule { Exclude = ["system"] } });
+        await h.SaveProfileAsync(GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] }));
         Assert.Equal(States.New, (await h.GetAsync("800")).State);
 
         await h.Service.RerunAsync(7);
@@ -408,7 +404,7 @@ public sealed class PipelineTests
     [Fact]
     public async Task Should_have_been_kept_records_the_responsible_rule_and_moves_the_ad_to_review()
     {
-        await using var h = await StartedAsync(GothenburgProfile with { Title = new KeywordRule { Exclude = ["system"] } });
+        await using var h = await StartedAsync(GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] }));
         h.Time.Advance(TimeSpan.FromMinutes(5));
         h.Facts.Known["960"] = FactsFor("960");
         await h.ArriveAsync(Ad("960", published: h.Time.Now));
@@ -466,7 +462,7 @@ public sealed class PipelineTests
     [Fact]
     public async Task Pruning_waits_for_an_export_unless_told_otherwise()
     {
-        await using var h = await StartedAsync(GothenburgProfile with { Title = new KeywordRule { Exclude = ["system"] } });
+        await using var h = await StartedAsync(GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] }));
         h.Time.Advance(TimeSpan.FromMinutes(5));
         h.Facts.Known["990"] = FactsFor("990");
         await h.ArriveAsync(Ad("990", published: h.Time.Now));

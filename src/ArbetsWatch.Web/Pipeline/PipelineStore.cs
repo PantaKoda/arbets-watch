@@ -202,6 +202,36 @@ public sealed partial class PipelineStore : IDisposable
         );
         CREATE INDEX ix_app_event_ad ON app_event (ad_id);
         """,
+
+        // 3: searches (docs/pipeline.md, "Rules"), and the facts of every mirror ad so the preview applies every rule.
+        """
+        -- The searches a kept ad (or repost) passed when it was decided: [{"id": "...", "name": "..."}].
+        ALTER TABLE candidate ADD COLUMN matched_searches jsonb;
+        CREATE INDEX ix_candidate_matched ON candidate USING gin (matched_searches jsonb_path_ops);
+
+        -- Occupation, employment and requirement fields of the ads in the mirror, from JobStream. Public data, kept while
+        -- the ad is published; the preview reads them for ads that never entered the pipeline.
+        CREATE TABLE ad_facet (
+            ad_id text PRIMARY KEY,
+            changed_utc timestamptz NOT NULL,
+            last_publication_utc timestamptz,
+            org_number text,
+            occupation_id text,
+            occupation_label text,
+            group_id text,
+            group_label text,
+            field_id text,
+            field_label text,
+            employment_type_id text,
+            employment_type_label text,
+            duration_id text,
+            duration_label text,
+            driving_licence boolean,
+            experience boolean,
+            captured_utc timestamptz NOT NULL
+        );
+        CREATE INDEX ix_ad_facet_last ON ad_facet (last_publication_utc);
+        """,
     ];
 
     private readonly NpgsqlDataSource _source;
@@ -519,6 +549,9 @@ public static class MetaKeys
 
     /// <summary>The ad cache this cursor belongs to; a new cache (reset, restore) restarts watching from now.</summary>
     public const string CacheId = "feeder.cacheId";
+
+    /// <summary>When this server began keeping ad facts (ms): a mirror snapshot that started before it has none.</summary>
+    public const string FacetsSince = "facets.since";
 
     public const string ExportSeq = "export.seq";
     public const string ExportUtc = "export.utc";

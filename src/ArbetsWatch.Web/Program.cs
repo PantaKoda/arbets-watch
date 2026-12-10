@@ -128,9 +128,35 @@ using var store = opened.Store;
 var version = typeof(WebApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
 var userAgent = $"ArbetsWatch/{version.Split('+')[0]}";
 
+PipelineStore? pipelineStore = null;
+if (hosting.PipelineEnabled)
+{
+    try
+    {
+        pipelineStore = PipelineStore.Open(hosting.DatabaseConnectionString!, hosting.DatabaseSchema);
+    }
+    catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationException or ArgumentException)
+    {
+        // Never recreated or worked around: the schema holds what can't be downloaded again.
+        logger.LogCritical("Cannot open the pipeline's Postgres schema {Schema}: {Message}", hosting.DatabaseSchema, ex.Message);
+        return 2;
+    }
+}
+
+using var pipelineStoreScope = pipelineStore;
 using var streamHttp = JobStreamClient.CreateHttpClient(userAgent);
-var options = new SyncOptions();
-var engine = new SyncEngine(store, new JobStreamClient(streamHttp), new RequestGate(time, options.MinRequestSpacing), time, options,
+IJobStreamClient streamClient = new JobStreamClient(streamHttp);
+DateTimeOffset? facetsSince = null;
+if (pipelineStore is not null)
+{
+    // The pipeline keeps each mirror ad's facts as they stream past; one full snapshot after it starts doing so fills
+    // them in for the ads already in the mirror.
+    streamClient = new FacetCapturingStreamClient(streamClient, pipelineStore, time, loggers.CreateLogger<FacetCapturingStreamClient>());
+    facetsSince = await pipelineStore.FacetsSinceAsync(time.GetUtcNow()).ConfigureAwait(false);
+}
+
+var options = new SyncOptions { SnapshotDueBefore = facetsSince };
+var engine = new SyncEngine(store, streamClient, new RequestGate(time, options.MinRequestSpacing), time, options,
     loggers.CreateLogger<SyncEngine>());
 
 // The server's own unread flags are not used: each browser keeps its read state itself.
@@ -146,21 +172,9 @@ await using (coordinator.ConfigureAwait(false))
         loggers.CreateLogger<TitleTranslationService>());
     var places = PlaceCatalog.LoadBundled();
 
-    PipelineStore? pipelineStore = null;
     PipelineService? pipeline = null;
-    if (hosting.PipelineEnabled)
+    if (pipelineStore is not null)
     {
-        try
-        {
-            pipelineStore = PipelineStore.Open(hosting.DatabaseConnectionString!, hosting.DatabaseSchema);
-        }
-        catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationException or ArgumentException)
-        {
-            // Never recreated or worked around: the schema holds what can't be downloaded again.
-            logger.LogCritical("Cannot open the pipeline's Postgres schema {Schema}: {Message}", hosting.DatabaseSchema, ex.Message);
-            return 2;
-        }
-
         pipeline = new PipelineService(pipelineStore, store, places, new JobSearchFactsSource(detailsHttp), time, layout, new SystemDiskSpace(),
             hosting.MinFreeBytes, loggers.CreateLogger<PipelineService>(), coordinator);
     }
@@ -203,8 +217,6 @@ await using (coordinator.ConfigureAwait(false))
         {
             await pipeline.DisposeAsync().ConfigureAwait(false);
         }
-
-        pipelineStore?.Dispose();
     }
 }
 

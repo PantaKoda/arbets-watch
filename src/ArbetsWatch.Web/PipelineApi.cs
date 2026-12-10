@@ -36,13 +36,14 @@ internal sealed record CandidateItem(
     bool CanUndo,
     DateTimeOffset StateUtc,
     string? RedoNote,
-    string? CheckLabel)
+    string? CheckLabel,
+    IReadOnlyList<SearchMatch> MatchedSearches)
 {
     public static CandidateItem From(Candidate c) => new(
         c.Id, c.State, c.Headline, c.Employer, c.Place, c.Worktime, c.PublishedUtc, c.DeadlineUtc, c.Url, c.Rating, c.Score, c.RatingReason, c.RatingGaps, c.RatingModel,
         c.DecisionRule, c.DecisionRule is null ? null : RuleEngine.RuleName(c.DecisionRule), c.DecisionReason, c.DuplicateOf, c.CorrectedUtc is not null,
         c.DocStatus, c.DocFolder, c.DocNote, c.AppliedUtc, c.UnpublishedUtc is not null,
-        c.UndoState is not null && c.State is not (States.Generating or States.Triaging), c.StateUtc, c.RedoNote, c.CheckLabel);
+        c.UndoState is not null && c.State is not (States.Generating or States.Triaging), c.StateUtc, c.RedoNote, c.CheckLabel, c.MatchedSearches);
 }
 
 internal sealed record CandidateDetail(
@@ -106,14 +107,16 @@ internal static partial class PipelineApi
         api.MapGet("/candidates", async (HttpRequest request, CancellationToken ct) =>
         {
             var tab = request.Query["tab"].ToString();
+            var search = request.Query["search"].ToString();
             if (!States.Tabs.ContainsKey(tab) ||
                 !TryInt(request.Query["offset"], 0, 0, 100_000, out var offset) ||
-                !TryInt(request.Query["limit"], 100, 1, MaxPage, out var limit))
+                !TryInt(request.Query["limit"], 100, 1, MaxPage, out var limit) ||
+                (search.Length > 0 && !SearchId().IsMatch(search)))
             {
-                return BadRequest("Unknown tab or a number out of range.");
+                return BadRequest("Unknown tab or search, or a number out of range.");
             }
 
-            var items = await pipeline.Store.ListTabAsync(tab, limit + 1, offset, ct).ConfigureAwait(false);
+            var items = await pipeline.Store.ListTabAsync(tab, limit + 1, offset, ct, search.Length > 0 ? search : null).ConfigureAwait(false);
             return Results.Json(new { items = items.Take(limit).Select(CandidateItem.From), more = items.Count > limit });
         });
         api.MapGet("/candidates/{id}", async (string id, CancellationToken ct) =>
@@ -159,7 +162,9 @@ internal static partial class PipelineApi
             {
                 version = current?.Version ?? 0,
                 savedUtc = current?.SavedUtc,
-                profile = current is null ? (JsonElement?)null : JsonDocument.Parse(current.Json).RootElement,
+                // Older versions are stored as written; they are sent in today's form (schema 1 becomes one search).
+                profile = current is null ? (JsonElement?)null : JsonDocument.Parse(
+                    WatchProfile.TryParse(current.Json, deps.Places, out var migrated, out _) ? migrated.ToJson() : current.Json).RootElement,
                 rules = RuleEngine.Rules.Select(r => new { id = r.Id, name = r.Name }),
             });
         });
@@ -223,6 +228,19 @@ internal static partial class PipelineApi
                     kept = preview.Earlier.Kept,
                     perRule = preview.Earlier.PerRule.Select(r => new { rule = r.Rule, name = RuleEngine.RuleName(r.Rule), count = r.Count }),
                     droppedSamples = preview.Earlier.DroppedSamples.Select(SampleJson),
+                },
+                total = new
+                {
+                    ads = preview.Total.Ads,
+                    kept = preview.Total.Kept,
+                    unsure = preview.Total.Unsure,
+                    dropped = preview.Total.Dropped,
+                    duplicates = preview.Total.Duplicates,
+                    perRule = preview.Total.PerRule.Select(r => new { rule = r.Rule, name = RuleEngine.RuleName(r.Rule), count = r.Count }),
+                    perSearch = preview.Total.PerSearch.Select(s => new { id = s.Id, name = s.Name, kept = s.Kept }),
+                    factsUnknown = preview.Total.FactsUnknown,
+                    textUnknown = preview.Total.TextUnknown,
+                    keptSamples = preview.Total.KeptSamples.Select(SampleJson),
                 },
             });
         });
@@ -539,6 +557,9 @@ internal static partial class PipelineApi
 
     [GeneratedRegex(@"^[0-9A-Za-z_-]{1,40}\z")]
     internal static partial Regex AdId();
+
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,39}\z")]
+    private static partial Regex SearchId();
 
     [GeneratedRegex(@"^[0-9a-f]{64}\z")]
     private static partial Regex Ticket();

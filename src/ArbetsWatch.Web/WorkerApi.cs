@@ -47,14 +47,15 @@ internal sealed record WorkerAd(
     WorkerRating? Rating,
     HowToApply? HowToApply,
     string? RedoNote,
-    DateTimeOffset? LeaseUntilUtc)
+    DateTimeOffset? LeaseUntilUtc,
+    IReadOnlyList<SearchMatch> MatchedSearches)
 {
     public static WorkerAd From(Candidate c) => new(
         c.Id, c.Headline, c.Employer, c.OrgNumber, c.Place, c.Worktime, c.PublishedUtc, c.DeadlineUtc, c.LastPublicationUtc, c.Url,
         c.Occupation, c.OccupationGroup, c.OccupationField, c.EmploymentType, c.Duration, c.DrivingLicenceRequired, c.ExperienceRequired,
         c.Description, c.Requirements, c.DecisionReason,
         c.Rating is null ? null : new WorkerRating(c.Rating, c.Score, c.RatingReason, c.RatingGaps, c.RatingModel, c.PreferenceVersion),
-        c.HowToApply, c.RedoNote, c.LeaseUntilUtc);
+        c.HowToApply, c.RedoNote, c.LeaseUntilUtc, c.MatchedSearches);
 }
 
 /// <summary>

@@ -29,11 +29,7 @@ public sealed class RuleEngineTests
     [Fact]
     public void A_kept_ad_says_where_and_which_rules_it_passed()
     {
-        var profile = GothenburgProfile with
-        {
-            OccupationFields = new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] },
-            Title = new KeywordRule { Require = ["utvecklare"] },
-        };
+        var profile = GothenburgProfile.WithSearch(fields: new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] }, title: new KeywordRule { Require = ["utvecklare"] });
 
         var decision = Decide(profile, Input(FactsFor("1001")));
 
@@ -46,19 +42,19 @@ public sealed class RuleEngineTests
 
     public static TheoryData<string, WatchProfile, AdFacts, string> Drops => new()
     {
-        { "occupationField", GothenburgProfile with { OccupationFields = new() { Mode = ConceptMode.KeepOnly, Concepts = [new(Healthcare, "Hälso- och sjukvård")] } }, FactsFor("1"), "isn't one of “Hälso- och sjukvård”" },
-        { "occupationField", GothenburgProfile with { OccupationFields = new() { Mode = ConceptMode.Exclude, Concepts = [new(DataIt, "Data/IT")] } }, FactsFor("1"), "“Data/IT” is excluded" },
-        { "occupationGroup", GothenburgProfile with { OccupationGroups = new() { Mode = ConceptMode.Exclude, Concepts = [new("DJh5_yyF_hEM", "Mjukvaruutvecklare")] } }, FactsFor("1"), "occupation group" },
+        { "occupationField", GothenburgProfile.WithSearch(fields: new() { Mode = ConceptMode.KeepOnly, Concepts = [new(Healthcare, "Hälso- och sjukvård")] }), FactsFor("1"), "isn't one of “Hälso- och sjukvård”" },
+        { "occupationField", GothenburgProfile.WithSearch(fields: new() { Mode = ConceptMode.Exclude, Concepts = [new(DataIt, "Data/IT")] }), FactsFor("1"), "“Data/IT” is excluded" },
+        { "occupationGroup", GothenburgProfile.WithSearch(groups: new() { Mode = ConceptMode.Exclude, Concepts = [new("DJh5_yyF_hEM", "Mjukvaruutvecklare")] }), FactsFor("1"), "occupation group" },
         { "employmentType", GothenburgProfile with { EmploymentTypes = new() { Mode = ConceptMode.Exclude, Concepts = [new(Permanent, "Tillsvidare")] } }, FactsFor("1"), "employment type" },
         { "duration", GothenburgProfile with { Durations = new() { Mode = ConceptMode.KeepOnly, Concepts = [new("gJRb_akA_95y", "6 månader")] } }, FactsFor("1"), "duration" },
         { "employer", GothenburgProfile with { ExcludeEmployers = ["testföretaget"] }, FactsFor("1"), "matches “testföretaget”" },
         { "employer", GothenburgProfile with { ExcludeEmployers = ["556000-0001"] }, FactsFor("1"), "556000-0001 is on the exclude list" },
         { "drivingLicence", GothenburgProfile with { DropIfDrivingLicenceRequired = true }, FactsFor("1", licence: true), "driving licence" },
         { "experience", GothenburgProfile with { DropIfExperienceRequired = true }, FactsFor("1", experience: true), "previous experience" },
-        { "titleExclude", GothenburgProfile with { Title = new() { Exclude = ["SYSTEM"] } }, FactsFor("1"), "title contains “SYSTEM”" },
-        { "titleRequire", GothenburgProfile with { Title = new() { Require = ["sjuksköterska", "läkare"] } }, FactsFor("1"), "none of “sjuksköterska”, “läkare”" },
-        { "descriptionExclude", GothenburgProfile with { Description = new() { Exclude = ["c#"] } }, FactsFor("1"), "description contains “c#”" },
-        { "descriptionRequire", GothenburgProfile with { Description = new() { Require = ["python"] } }, FactsFor("1"), "description has none of “python”" },
+        { "titleExclude", GothenburgProfile.WithSearch(title: new() { Exclude = ["SYSTEM"] }), FactsFor("1"), "title contains “SYSTEM”" },
+        { "titleRequire", GothenburgProfile.WithSearch(title: new() { Require = ["sjuksköterska", "läkare"] }), FactsFor("1"), "none of “sjuksköterska”, “läkare”" },
+        { "descriptionExclude", GothenburgProfile.WithSearch(description: new() { Exclude = ["c#"] }), FactsFor("1"), "description contains “c#”" },
+        { "descriptionRequire", GothenburgProfile.WithSearch(description: new() { Require = ["python"] }), FactsFor("1"), "description has none of “python”" },
     };
 
     [Theory]
@@ -112,24 +108,20 @@ public sealed class RuleEngineTests
 
         // An ad without an occupation field: "keep only these" drops it, "drop these" keeps it.
         var noField = FactsFor("1") with { OccupationField = null };
-        Assert.Equal("occupationField", Decide(GothenburgProfile with { OccupationFields = new() { Mode = ConceptMode.KeepOnly, Concepts = [new(DataIt, "Data/IT")] } }, Input(noField)).Rule);
-        Assert.True(Decide(GothenburgProfile with { OccupationFields = new() { Mode = ConceptMode.Exclude, Concepts = [new(DataIt, "Data/IT")] } }, Input(noField)).Kept);
+        Assert.Equal("occupationField", Decide(GothenburgProfile.WithSearch(fields: new() { Mode = ConceptMode.KeepOnly, Concepts = [new(DataIt, "Data/IT")] }), Input(noField)).Rule);
+        Assert.True(Decide(GothenburgProfile.WithSearch(fields: new() { Mode = ConceptMode.Exclude, Concepts = [new(DataIt, "Data/IT")] }), Input(noField)).Kept);
 
         // A requirement the ad doesn't state is not held against it.
         Assert.True(Decide(GothenburgProfile with { DropIfDrivingLicenceRequired = true, DropIfExperienceRequired = true }, Input(FactsFor("1", licence: null, experience: null))).Kept);
 
         // A word on both lists: "must not contain" wins.
-        Assert.Equal("titleExclude", Decide(GothenburgProfile with { Title = new() { Require = ["utvecklare"], Exclude = ["system"] } }, Input(FactsFor("1"))).Rule);
+        Assert.Equal("titleExclude", Decide(GothenburgProfile.WithSearch(title: new() { Require = ["utvecklare"], Exclude = ["system"] }), Input(FactsFor("1"))).Rule);
     }
 
     [Fact]
     public void The_first_failing_rule_in_the_fixed_order_is_the_one_responsible()
     {
-        var profile = GothenburgProfile with
-        {
-            DropIfDrivingLicenceRequired = true,
-            Title = new KeywordRule { Exclude = ["system"] },
-        };
+        var profile = (GothenburgProfile with { DropIfDrivingLicenceRequired = true }).WithSearch(title: new KeywordRule { Exclude = ["system"] });
 
         Assert.Equal("drivingLicence", Decide(profile, Input(FactsFor("1", licence: true))).Rule);
     }
@@ -137,13 +129,7 @@ public sealed class RuleEngineTests
     [Fact]
     public void Without_details_the_rules_that_need_them_are_skipped_and_the_reason_says_so()
     {
-        var profile = GothenburgProfile with
-        {
-            OccupationFields = new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(Healthcare, "Vård")] },
-            DropIfDrivingLicenceRequired = true,
-            Description = new KeywordRule { Require = ["python"] },
-            Title = new KeywordRule { Exclude = ["chef"] },
-        };
+        var profile = (GothenburgProfile with { DropIfDrivingLicenceRequired = true }).WithSearch(fields: new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(Healthcare, "Vård")] }, description: new KeywordRule { Require = ["python"] }, title: new KeywordRule { Exclude = ["chef"] });
 
         var kept = Decide(profile, Input(null));
         Assert.True(kept.Kept);
@@ -156,7 +142,7 @@ public sealed class RuleEngineTests
     [Fact]
     public void Keywords_ignore_case_and_match_inside_words()
     {
-        var profile = GothenburgProfile with { Title = new KeywordRule { Require = ["LÄRARE"] } };
+        var profile = GothenburgProfile.WithSearch(title: new KeywordRule { Require = ["LÄRARE"] });
 
         Assert.True(Decide(profile, Input(FactsFor("1", headline: "Förskollärare till Hisingen"))).Kept);
     }
@@ -207,7 +193,7 @@ public sealed class RuleEngineTests
     [InlineData("""{"schema":1,"places":{"municipalities":["nope"]},"worktime":["full"]}""", "place")]
     [InlineData("""{"schema":1,"places":{},"worktime":["full"]}""", "at least one place")]
     [InlineData("""{"schema":1,"places":{"allSweden":true},"worktime":[]}""", "Working hours")]
-    [InlineData("""{"schema":2,"places":{"allSweden":true}}""", "schema")]
+    [InlineData("""{"schema":3,"places":{"allSweden":true}}""", "schema")]
     [InlineData("""{"schema":1,"places":{"allSweden":true},"surprise":1}""", "expected fields")]
     [InlineData("""{"schema":1,"places":{"allSweden":true},"occupationFields":{"mode":"keepOnly","concepts":[{"id":"x y","label":"bad"}]}}""", "concept ID")]
     [InlineData("""{"schema":1,"places":{"allSweden":true},"repost":{"enabled":true,"days":0}}""", "1 to 365")]
@@ -220,13 +206,7 @@ public sealed class RuleEngineTests
     [Fact]
     public void A_profile_survives_export_and_import_unchanged()
     {
-        var profile = GothenburgProfile with
-        {
-            OccupationFields = new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] },
-            Title = new KeywordRule { Require = ["utvecklare"], Exclude = ["senior"] },
-            ExcludeEmployers = ["Bemanning AB", "5560000000"],
-            DropIfDrivingLicenceRequired = true,
-        };
+        var profile = (GothenburgProfile with { ExcludeEmployers = ["Bemanning AB", "5560000000"], DropIfDrivingLicenceRequired = true }).WithSearch(fields: new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] }, title: new KeywordRule { Require = ["utvecklare"], Exclude = ["senior"] });
         Assert.True(WatchProfile.TryNormalize(profile, Places, out var normalized, out _));
 
         Assert.True(WatchProfile.TryParse(normalized.ToJson(), Places, out var again, out var error), error);

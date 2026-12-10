@@ -47,7 +47,7 @@ public static class PipelineDataset
                    c.occupation_id, c.occupation_label, c.group_id, c.group_label, c.field_id, c.field_label,
                    c.employment_type_id, c.employment_type_label, c.worktime, c.duration_id, c.duration_label,
                    c.driving_licence, c.experience, c.published_utc, c.deadline_utc, c.how_to_apply::text, c.url, c.description,
-                   c.requirements::text, c.state, c.origin
+                   c.requirements::text, c.state, c.origin, c.matched_searches::text
             FROM decision d JOIN candidate c ON c.ad_id = d.ad_id
             ORDER BY d.decided_utc, d.id
             """);
@@ -109,6 +109,8 @@ public static class PipelineDataset
             json.WriteRawValue(PipelineStore.Text(reader, 33) ?? "[]");
             json.WriteString("currentState", reader.GetString(34));
             json.WriteString("origin", reader.GetString(35));
+            json.WritePropertyName("matchedSearches");
+            json.WriteRawValue(PipelineStore.Text(reader, 36) ?? "[]");
             json.WriteEndObject();
 
             WriteArray(json, "ratings", ratings, adId);
