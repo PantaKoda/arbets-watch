@@ -1,0 +1,329 @@
+{
+  "about": "Example filter sets to start from and adapt. Each template's rules are a rules file without places and working hours. Concept IDs come from the JobTech taxonomy (ui/scripts/occupation-taxonomy.json).",
+  "taxonomyVersion": 32,
+  "groups": [
+    { "id": "it", "label": "IT and data" },
+    { "id": "industry", "label": "Warehouse, transport and industry" },
+    { "id": "service", "label": "Service and care" }
+  ],
+  "templates": [
+    {
+      "id": "data-science",
+      "group": "it",
+      "name": "Data science and machine learning",
+      "keeps": "Data scientists, machine learning and AI engineers, statisticians.",
+      "leavesOut": "Data and BI analysts, and AI jobs whose title doesn't say so.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "DJh5_yyF_hEM", "label": "Mjukvaru- och systemutvecklare m.fl." },
+            { "id": "UXKZ_3zZ_ipB", "label": "Systemanalytiker och IT-arkitekter m.fl." },
+            { "id": "UxT1_tPF_Kbg", "label": "Övriga IT-specialister" },
+            { "id": "ZA1N_Z2B_nFQ", "label": "Matematiker och aktuarier" },
+            { "id": "jv1x_tpK_32p", "label": "Statistiker" }
+          ]
+        },
+        "title": {
+          "require": ["data scientist", "datascientist", "data science", "maskininlärning", "machine learning", "ml engineer", "ml-ingenjör", "mlops", "ai engineer", "ai-ingenjör", "ai-utvecklare", "ai developer", "ai specialist", "ai-specialist", "deep learning", "computer vision", "nlp", "generativ ai", "generative ai", "statistiker"],
+          "exclude": []
+        }
+      }
+    },
+    {
+      "id": "csharp",
+      "group": "it",
+      "name": "C# and .NET developer",
+      "keeps": "Developer ads that mention C# or .NET in the text.",
+      "leavesOut": "Developer ads that name neither, and C# jobs filed outside the developer groups.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "DJh5_yyF_hEM", "label": "Mjukvaru- och systemutvecklare m.fl." },
+            { "id": "Q5DF_juj_8do", "label": "Utvecklare inom spel och digitala media" },
+            { "id": "UXKZ_3zZ_ipB", "label": "Systemanalytiker och IT-arkitekter m.fl." }
+          ]
+        },
+        "description": { "require": ["c#", ".net", "dotnet"], "exclude": [] }
+      }
+    },
+    {
+      "id": "python",
+      "group": "it",
+      "name": "Python developer",
+      "keeps": "Developer, test and IT specialist ads that mention Python in the text.",
+      "leavesOut": "Ads that don't mention Python, and Python jobs filed as research or analysis.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "DJh5_yyF_hEM", "label": "Mjukvaru- och systemutvecklare m.fl." },
+            { "id": "UXKZ_3zZ_ipB", "label": "Systemanalytiker och IT-arkitekter m.fl." },
+            { "id": "D9SL_mtn_vGM", "label": "Systemtestare och testledare" },
+            { "id": "UxT1_tPF_Kbg", "label": "Övriga IT-specialister" }
+          ]
+        },
+        "description": { "require": ["python"], "exclude": [] }
+      }
+    },
+    {
+      "id": "data-engineering",
+      "group": "it",
+      "name": "Data engineering",
+      "keeps": "Data engineers, analytics engineers, BI developers, and data platform, integration and warehouse roles.",
+      "leavesOut": "General developer ads that only mention data in passing.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "DJh5_yyF_hEM", "label": "Mjukvaru- och systemutvecklare m.fl." },
+            { "id": "UXKZ_3zZ_ipB", "label": "Systemanalytiker och IT-arkitekter m.fl." },
+            { "id": "UxT1_tPF_Kbg", "label": "Övriga IT-specialister" },
+            { "id": "cBBa_ngH_fCx", "label": "Systemförvaltare m.fl." }
+          ]
+        },
+        "title": {
+          "require": ["data engineer", "dataingenjör", "data-ingenjör", "analytics engineer", "dataplattform", "data platform", "etl", "databricks", "data warehouse", "dataarkitekt", "data architect", "big data", "dataintegration", "data integration", "data engineering", "snowflake", "bi-utvecklare", "bi developer", "bi-developer"],
+          "exclude": []
+        }
+      }
+    },
+    {
+      "id": "it-support",
+      "group": "it",
+      "name": "IT technician and support",
+      "keeps": "IT support, helpdesk and IT operations technicians.",
+      "leavesOut": "Network specialists (see Networking) and system administrators.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "hmaC_cfi_UKg", "label": "Supporttekniker, IT" },
+            { "id": "13md_uyV_BNG", "label": "Drifttekniker, IT" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "networking",
+      "group": "it",
+      "name": "Networking",
+      "keeps": "Network technicians and engineers, and IT jobs with network in the title.",
+      "leavesOut": "Telecom and fibre installation, and system jobs without network in the title.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "VCpu_5EN_bBt", "label": "Nätverks- och systemtekniker m.fl." },
+            { "id": "MYAz_x9m_2LJ", "label": "Systemadministratörer" },
+            { "id": "UXKZ_3zZ_ipB", "label": "Systemanalytiker och IT-arkitekter m.fl." },
+            { "id": "13md_uyV_BNG", "label": "Drifttekniker, IT" }
+          ]
+        },
+        "title": {
+          "require": ["nätverk", "network", "cisco", "ccna", "ccnp", "brandvägg", "firewall", "sd-wan", "wlan", "routing"],
+          "exclude": []
+        }
+      }
+    },
+    {
+      "id": "warehouse",
+      "group": "industry",
+      "name": "Warehouse worker",
+      "keeps": "Warehouse and terminal staff, order pickers and forklift drivers.",
+      "leavesOut": "Warehouse managers and team leaders.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "kLyY_rwr_aJr", "label": "Lager- och terminalpersonal" },
+            { "id": "MrcX_RDn_N53", "label": "Truckförare" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "arbetsledare", "teamledare", "team leader"] }
+      }
+    },
+    {
+      "id": "driver",
+      "group": "industry",
+      "name": "Driver and delivery",
+      "keeps": "Lorry and van drivers, couriers and postal delivery.",
+      "leavesOut": "Bus and taxi driving, which need their own licences.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "3MBw_pDA_P2F", "label": "Lastbilsförare m.fl." },
+            { "id": "P7Ay_ooF_pri", "label": "Övriga bil-, motorcykel- och cykelförare" },
+            { "id": "gaBh_1vR_tNE", "label": "Brevbärare och postterminalarbetare" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "arbetsledare", "trafikledare"] }
+      }
+    },
+    {
+      "id": "factory",
+      "group": "industry",
+      "name": "Factory and production",
+      "keeps": "Machine operators, assemblers, packers and other factory work.",
+      "leavesOut": "Supervisors, and skilled trades such as welding and CNC work.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "hxm6_xkr_dHm", "label": "Övriga process- och maskinoperatörer" },
+            { "id": "aU9p_ekE_Fqf", "label": "Maskinoperatörer, påfyllning, packning och märkning" },
+            { "id": "icae_Y69_H8E", "label": "Övriga maskinoperatörer, livsmedelsindustri m.m." },
+            { "id": "shkw_ojo_UL2", "label": "Fordonsmontörer" },
+            { "id": "SgAJ_DW2_FN5", "label": "Montörer, elektrisk och elektronisk utrustning" },
+            { "id": "Kxm9_N3V_shF", "label": "Montörer, metall-, gummi- och plastprodukter" },
+            { "id": "HXzD_qvt_HV6", "label": "Övriga montörer" },
+            { "id": "DxiF_hTo_b3X", "label": "Handpaketerare och andra fabriksarbetare" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "arbetsledare", "teamledare", "produktionsledare"] }
+      }
+    },
+    {
+      "id": "construction",
+      "group": "industry",
+      "name": "Construction worker",
+      "keeps": "Labourers, groundworkers, concrete workers and scaffolders.",
+      "leavesOut": "Trades that need a certificate, such as electricians and plumbers, and site managers.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "iHrC_aRv_fVm", "label": "Grovarbetare inom bygg och anläggning" },
+            { "id": "bZ4J_riZ_zK6", "label": "Anläggningsarbetare" },
+            { "id": "q2Ge_zrQ_zJb", "label": "Betongarbetare" },
+            { "id": "Y4j1_P17_wVA", "label": "Ställningsbyggare" },
+            { "id": "AD3U_cFH_rbe", "label": "Övriga byggnads- och anläggningsarbetare" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "arbetsledare"] }
+      }
+    },
+    {
+      "id": "recycling",
+      "group": "industry",
+      "name": "Recycling and waste collection",
+      "keeps": "Waste collection, recycling and sorting; in winter also snow clearing.",
+      "leavesOut": "Lorry driving on its own (see Driver and delivery).",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [{ "id": "X7HR_rZK_4wj", "label": "Renhållnings- och återvinningsarbetare" }]
+        },
+        "title": { "require": [], "exclude": ["chef", "arbetsledare"] }
+      }
+    },
+    {
+      "id": "cleaner",
+      "group": "service",
+      "name": "Cleaner",
+      "keeps": "Office, home and hotel cleaning, window cleaning and car valeting.",
+      "leavesOut": "Cleaning supervisors, and household services such as nannies and babysitters.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "Z6TY_xDf_Yup", "label": "Städare" },
+            { "id": "FjdF_H2e_tAG", "label": "Bilrekonditionerare, fönsterputsare m.fl." }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "arbetsledare", "städledare"] }
+      }
+    },
+    {
+      "id": "kitchen",
+      "group": "service",
+      "name": "Restaurant and kitchen assistant",
+      "keeps": "Kitchen and restaurant assistants, dishwashers, café staff and waiters.",
+      "leavesOut": "Cooks and chefs, and restaurant managers.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "tPox_ie4_X9X", "label": "Restaurang- och köksbiträden m.fl." },
+            { "id": "1wqU_Jhj_amb", "label": "Kafé- och konditoribiträden" },
+            { "id": "a8gg_ktU_w8V", "label": "Pizzabagare m.fl." },
+            { "id": "UjoW_meY_Zwt", "label": "Hovmästare och servitörer" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["restaurangchef", "köksmästare", "hovmästare", "souschef"] }
+      }
+    },
+    {
+      "id": "shop",
+      "group": "service",
+      "name": "Shop assistant",
+      "keeps": "Shop and supermarket staff, and checkout work.",
+      "leavesOut": "Store managers and team leaders, car sales, and business-to-business sales.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "s1Qk_o98_2o1", "label": "Butikssäljare, dagligvaror" },
+            { "id": "YKL2_FCB_1yr", "label": "Butikssäljare, fackhandel" },
+            { "id": "WNVp_RYe_zLX", "label": "Kassapersonal m.fl." }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "store manager", "teamledare", "bilförsälj"] }
+      }
+    },
+    {
+      "id": "care",
+      "group": "service",
+      "name": "Care assistant",
+      "keeps": "Care assistants, personal assistants and support workers.",
+      "leavesOut": "Assistant nurse (undersköterska) jobs, which need the protected title, and nurses.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "tAJS_JNb_hDH", "label": "Vårdbiträden" },
+            { "id": "sq3e_WVv_Fjd", "label": "Personliga assistenter" },
+            { "id": "7pz9_eY9_D2s", "label": "Vårdare, boendestödjare" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["undersköterska", "sjuksköterska", "chef"] }
+      }
+    },
+    {
+      "id": "caretaker",
+      "group": "service",
+      "name": "Caretaker and janitor",
+      "keeps": "Property caretakers, janitors and other service work.",
+      "leavesOut": "Property managers, and electricians and other trades.",
+      "rules": {
+        "schema": 1,
+        "occupationGroups": {
+          "mode": "keepOnly",
+          "concepts": [
+            { "id": "df9D_e6y_61z", "label": "Fastighetsskötare" },
+            { "id": "9DdK_AZY_ZNK", "label": "Vaktmästare m.fl." },
+            { "id": "ieVp_d5L_rS9", "label": "Övriga servicearbetare" }
+          ]
+        },
+        "title": { "require": [], "exclude": ["chef", "förvaltare"] }
+      }
+    }
+  ]
+}
