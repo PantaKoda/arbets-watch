@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Reflection;
+using ArbetsWatch.Core.Export;
 using ArbetsWatch.Core.Filtering;
 using ArbetsWatch.Core.Places;
 using ArbetsWatch.Core.Platform;
@@ -14,6 +15,7 @@ using ArbetsWatch.Core.Updates;
 using ArbetsWatch.Desktop.Controls;
 using ArbetsWatch.Desktop.Platform;
 using ArbetsWatch.Desktop.Presentation;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,6 +33,9 @@ public interface IShell
     void ShowUpdateWindow();
 
     void ShowAdDetails(AdRowViewModel row);
+
+    /// <summary>Asks where to save an export; null when the user cancels or no window is open.</summary>
+    Task<IStorageFile?> PickExportFileAsync(string suggestedName, AdExportFormat format);
 
     void SavePreferences(AppPreferences preferences);
 
@@ -53,6 +58,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _clock;
     private readonly UpdateService? _updates;
     private readonly TitleTranslationService? _translation;
+    private readonly AdExporter? _exporter;
+    private CancellationTokenSource? _exportCts;
     private readonly DispatcherTimer _translateDelay;
     private CancellationTokenSource? _translateCts;
     private int _visibleFirst;
@@ -79,7 +86,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IShell shell,
         ILogger<MainViewModel> logger,
         UpdateService? updates = null,
-        TitleTranslationService? translation = null)
+        TitleTranslationService? translation = null,
+        AdExporter? exporter = null)
     {
         _store = store;
         _coordinator = coordinator;
@@ -91,6 +99,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _preferences = preferences;
         _updates = updates;
         _translation = translation;
+        _exporter = exporter;
         _status = coordinator.Status;
         DataDirectory = paths.DataDirectory;
         VersionText = $"ArbetsWatch {typeof(MainViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "dev"}";
@@ -376,6 +385,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _searchDelay.Stop();
         _translateDelay.Stop();
         _translateCts?.Cancel();
+        _exportCts?.Cancel();
         _coordinator.StatusChanged -= _onStatus;
         _coordinator.DataChanged -= _onData;
     }
@@ -448,6 +458,156 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _logger.LogError(ex, "Saving read state failed");
             ShowNotice("Could not save the read markers.");
+        }
+    }
+
+    // ---- Export ------------------------------------------------------------------------------------------
+
+    /// <summary>Export fetches each ad's description and requirements from Arbetsförmedlingen (not stored locally).</summary>
+    [ObservableProperty]
+    public partial bool ExportIncludeDetails { get; set; } = true;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportJsonCommand), nameof(ExportCsvCommand))]
+    public partial bool IsExporting { get; set; }
+
+    [ObservableProperty]
+    public partial string ExportStatus { get; set; } = string.Empty;
+
+    [RelayCommand(CanExecute = nameof(CanStartExport))]
+    private Task ExportJsonAsync() => ExportAsync(AdExportFormat.Json);
+
+    [RelayCommand(CanExecute = nameof(CanStartExport))]
+    private Task ExportCsvAsync() => ExportAsync(AdExportFormat.Csv);
+
+    private bool CanStartExport() => _exporter is not null && !IsExporting;
+
+    [RelayCommand]
+    private void CancelExport() => _exportCts?.Cancel();
+
+    /// <summary>
+    /// Saves the newest ads of the list shown (filters and search applied, or the Saved tab) as JSON or CSV, e.g.
+    /// to hand to an AI assistant. Reads the cache, not the rows on screen, so held-back updates are included.
+    /// Never marks anything read.
+    /// </summary>
+    private async Task ExportAsync(AdExportFormat format)
+    {
+        if (_exporter is null || IsExporting)
+        {
+            return;
+        }
+
+        IsPlacesOpen = false;
+        IsSettingsOpen = false;
+        if (_searchDelay.IsEnabled)
+        {
+            _searchDelay.Stop();
+            ApplySearch(); // export what was typed, not what was searched 250 ms ago
+        }
+
+        if (Rows.Count == 0 && !HasHeldUpdates)
+        {
+            ShowNotice("There are no ads in this list to export.");
+            return;
+        }
+
+        var list = IsSavedView ? AdExportList.Saved : AdExportList.Filtered;
+        var request = new AdExportRequest(list, _preferences.Filter, AdSearchText, ExportIncludeDetails);
+        IStorageFile? file;
+        try
+        {
+            file = await _shell.PickExportFileAsync(AdExportWriter.SuggestedFileName(list, format, _time.GetUtcNow()), format).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "The save dialog failed");
+            ShowNotice("Could not open the save dialog.");
+            return;
+        }
+
+        if (file is null)
+        {
+            return;
+        }
+
+        using var cts = new CancellationTokenSource();
+        _exportCts = cts;
+        IsExporting = true;
+        ExportStatus = "Exporting…";
+        var opened = false;
+        try
+        {
+            var progress = new Progress<AdExportProgress>(p =>
+                ExportStatus = string.Create(CultureInfo.CurrentCulture, $"Fetching details {p.Done}/{p.Total}…"));
+            var export = await _exporter.CollectAsync(request, progress, cts.Token).ConfigureAwait(true);
+            ExportStatus = "Writing…";
+
+            var stream = await file.OpenWriteAsync().ConfigureAwait(true);
+            opened = true;
+            await using (stream.ConfigureAwait(true))
+            {
+                if (stream.CanSeek)
+                {
+                    stream.SetLength(0); // overwriting a longer file must not leave its tail
+                }
+
+                await AdExportWriter.WriteAsync(export, format, stream, cts.Token).ConfigureAwait(true);
+            }
+
+            ShowNotice(ExportMessage(export, file.Name));
+            _logger.LogInformation("Exported {Count} ads as {Format}, details failed for {Failed}", export.Items.Count, format, export.DetailsFailed);
+        }
+        catch (OperationCanceledException)
+        {
+            await DeletePartialAsync(file, opened).ConfigureAwait(true);
+            ShowNotice("Export cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Export failed");
+            await DeletePartialAsync(file, opened).ConfigureAwait(true);
+            ShowNotice(opened ? "Could not write the export file." : "Could not read the ads to export.");
+        }
+        finally
+        {
+            _exportCts = null;
+            IsExporting = false;
+            ExportStatus = string.Empty;
+        }
+    }
+
+    private static string ExportMessage(AdExport export, string fileName)
+    {
+        var ads = export.Items.Count == 1 ? "1 ad" : string.Create(CultureInfo.CurrentCulture, $"{export.Items.Count} ads");
+        if (export.Items.Count == 0)
+        {
+            return $"No ads in this list; saved an empty {fileName}.";
+        }
+
+        if (export.DetailsFailed == export.Items.Count)
+        {
+            return $"Saved {ads} to {fileName} without descriptions (Arbetsförmedlingen could not be reached).";
+        }
+
+        return export.DetailsFailed > 0
+            ? string.Create(CultureInfo.CurrentCulture, $"Saved {ads} to {fileName}; {export.DetailsFailed} without description.")
+            : $"Saved {ads} to {fileName}.";
+    }
+
+    private async Task DeletePartialAsync(IStorageFile file, bool opened)
+    {
+        if (!opened)
+        {
+            return; // nothing was written; an existing file the user chose to replace is left as it was
+        }
+
+        try
+        {
+            await file.DeleteAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Removing a partial export failed");
         }
     }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Export: **Export** at the top right saves the newest 100 ads of the current list as JSON or CSV, ready to hand to an AI assistant (or open in a spreadsheet). Your places, worktime and search apply; on the Saved tab it exports your saved ads. By default each ad's full description, requirements, salary and application deadline are fetched from Arbetsförmedlingen and included (a few seconds for 100 ads); untick **Include descriptions and requirements** for a quick summary-only file. Contact persons are never included, and exporting doesn't mark ads as read.
+
 ## [0.1.6] - 2026-10-11
 
 - Bookmark: mark the ad where you stop reading. Point at a row and click the bookmark icon (or press Ctrl+B on the selected ad); the row shows "You stopped here". **Go to bookmark** at the top right (Ctrl+G) jumps straight back to it, also from the Saved tab. There is one bookmark; setting it on another ad moves it, and clicking it again removes it. If the bookmarked ad has been taken down or your filters hide it, you land on the next ad after that point, marked "You stopped near here". The bookmark is kept between restarts.
