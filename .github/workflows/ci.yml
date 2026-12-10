@@ -1,7 +1,7 @@
 name: CI
 
 # Pull requests and pushes to main are built and tested. Required checks: build-test-windows,
-# core-tests-linux, format. No job calls the live JobTech APIs.
+# core-tests-linux, format. web-linux covers the hosted web server; no job calls the live JobTech APIs.
 on:
   push:
     branches: [main]
@@ -73,6 +73,34 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: test-results-linux
+          path: artifacts/test-results
+          if-no-files-found: warn
+
+  web-linux:
+    # The web server is hosted on Linux (docs/pipeline.md): its tests, the frontend tests and the container build run
+    # there too. The image is built only, never pushed; no job here has registry credentials.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/ArbetsWatch.Web.Tests/ArbetsWatch.Web.Tests.csproj --locked-mode
+      - run: dotnet build tests/ArbetsWatch.Web.Tests/ArbetsWatch.Web.Tests.csproj --configuration Release --no-restore
+      - run: dotnet test tests/ArbetsWatch.Web.Tests/ArbetsWatch.Web.Tests.csproj --configuration Release --no-build --no-restore --logger trx --results-directory artifacts/test-results
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Web frontend tests
+        run: node --test "tests/web/*.test.mjs"
+      - name: Build the container image (not pushed)
+        run: docker build --tag arbetswatch-web:ci .
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-web-linux
           path: artifacts/test-results
           if-no-files-found: warn
 

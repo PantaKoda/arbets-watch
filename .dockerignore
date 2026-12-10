@@ -1,0 +1,19 @@
+# Only what the web image needs goes into the build context.
+**/bin/
+**/obj/
+**/*.db
+**/*.db-wal
+**/*.db-shm
+.git/
+.github/
+.vs/
+.vscode/
+artifacts/
+docs/
+scripts/
+tests/
+tools/
+src/ArbetsWatch.Desktop/
+*.md
+.env
+*.env
