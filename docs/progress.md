@@ -376,6 +376,45 @@ git diff origin/main -- src/ArbetsWatch.Desktop → empty
 
 - Then filter templates (requested on 2026-12-10: example rules for jobs such as data science, C#, Python, data engineering, IT support, networking, warehouse work and cleaning). Sixteen templates in three groups under Filters → Templates, each a rules file without places and hours, loaded as unsaved changes into the usual Preview → Save. Every occupation ID is checked against a snapshot of JobTech taxonomy version 32, and every template passes the rules-file import check. An opt-in live run through the rule engine over the JobSearch ads of the last 30 days (all of Sweden, 2026-12-10) kept: data science 37, C#/.NET 143, Python 269, data engineering 26, IT support 251, networking 41, warehouse 674, driver 650, factory 399, construction 279, recycling 40, cleaner 626, kitchen 743, shop 811, care 1,771, caretaker 286. Tried end to end in the browser on a fresh schema: Warehouse worker at 1280 × 800 (first-run notice → Templates → Use → Places Göteborg → Preview → Save → Re-run 2 days: 287 ads, 4 warehouse ads in To review) and Python developer at 375 × 812 (the replace-or-add dialog → Replace → Preview 15 of 287 → Save → Re-run → Python ads in To review). No console errors. Found there: on a fresh install "Try it" had no ads to test on and showed "0 of 0", so it now says that plainly. Checks: .NET build 0 warnings; Core 313 passed; Web 248 passed, 1 skipped (the opt-in live report); UI 59 passed; static checks 33 passed; contrast 12 themes ok; format, secret scan and `git diff --check` clean; desktop diff empty.
 
+### Fourth round: several searches, and a preview that applies every rule (same branch, not deployed)
+
+Requested on 2026-12-10: "fix preview and make it apply multiple templates together to search for different jobs".
+The rules are now shared rules plus up to 20 named searches; an ad is kept when it passes the shared rules and any one
+search, and every search it fitted is stored and shown as a label, with a filter by search in the lists. Templates are
+ticked and added together, each as its own search. The preview now decides every ad of the period once with the same
+rule code as a save and re-run, on facts the server now keeps for every mirror ad (`ad_facet`), and states a range when
+some ads pass only on rules it couldn't check. Old rules (saved versions, rule files, scripts posting schema 1) read as
+the same shared rules plus "My search" and decide identically. Details in `docs/pipeline.md` under "Rules".
+
+```text
+dotnet build ArbetsWatch.slnx -c Debug → 0 warnings, 0 errors
+dotnet test (ARBETSWATCH_TEST_PG_REQUIRED=1, Postgres 17) → Core 316 passed; Web 279 passed, 1 skipped (the opt-in live template report)
+ui: npm run check → clean; npm test → 63 passed; npm run contrast → 12 themes, 0 failing; npm run build → ok
+node --test tests/web/frontend-rules.test.mjs tests/web/logic.test.mjs → 33 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+git diff origin/main -- src/ArbetsWatch.Desktop → empty
+```
+
+- New tests: any search keeps an ad and every match is recorded; the "searches" drop with the nearest miss; shared
+  rules named first; unsure passes; search limits and validation; a schema 1 profile decides 12 hand-worked cases with
+  the same verdict and rule; a stored schema 1 version keeps deciding as before; recorded searches filter the lists and
+  reach the API and worker claim; preview kept equals save + re-run + details (`SearchTests`); facts captured from the
+  stream and forgotten on removal; old rules files and drafts read the same in the interface (`logic.test.ts`).
+- In the built-in browser against a copy of the earlier ad cache on a fresh database: the first start ran the one-off
+  snapshot (42,477 ads, facts for all of them, 82 s). At 1280 × 800: Places Göteborg → Templates, Python developer and
+  Warehouse worker ticked and added together → Preview: 50–275 of 2,351 ads in 30 days (225 Python passes unsure: their
+  text wasn't fetched), Python 225, Warehouse 50, drops named "matched none of your 2 searches" → Save → Re-run 2 days:
+  283 ads taken in, details fetched, 19 in To review: 15 labelled Python developer (all mention Python) and 4 labelled
+  Warehouse worker (none mentions Python); narrowing to Warehouse worker kept `?search=` in the address. A preview of the
+  saved rules over the same 2 days then gave exactly the re-run's result (19 kept: 15 + 4, 262 dropped, 2 reposts,
+  nothing unsure). At 375 × 812: overview, a search page, ticking a third template and its preview (then discarded),
+  To review and Filtered out. No console errors from the app.
+- Found and fixed there: the template tick boxes all had the same accessible name ("Choose"), now "Choose <template>";
+  the kept range wrapped over two lines in the phone's stat box; when every search fails on its first rule the reason
+  called the first search "Nearest", now "For example".
+- Not verified: the migration on the trial server's own database with its saved rules (tested on fresh schemas and by
+  storing a schema 1 version directly), Firefox and Safari, a screen reader.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.
