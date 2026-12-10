@@ -264,7 +264,7 @@ dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passe
 - Not verified live: Cancel during the details fetch (covered by a Core test), the Saved-tab export, a failure with JobSearch unreachable, and the menu's look (no screenshot: the screenshot tool can't reach a non-installed build).
 - The web version (PR #23, separate branch) doesn't have export yet; `AdExporter` and `AdExportWriter` are ready to back an endpoint there.
 
-## Search by ad ID (branch feat/search-by-ad-id, not released)
+## Search by ad ID (0.1.8)
 
 Requested by the user on 2026-12-10: search by an ad's unique ID.
 

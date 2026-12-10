@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.8] - 2026-12-10
 
 - Search by ad ID: type an ad's ID (the number at the end of its Platsbanken link) or paste the whole link into the search box to find that exact ad, even outside your places and worktime. The footer says "by ID, all places" while you do. Ordinary word searches still stay within your filters.
 
