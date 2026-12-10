@@ -98,6 +98,9 @@ internal sealed class RequestGuardMiddleware(RequestDelegate next, HostingOption
             {
                 context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
                 context.Response.Headers.Allow = "GET, HEAD";
+
+                // The body is never read, so the connection isn't reused for a next request that would find it closed.
+                context.Response.Headers.Connection = "close";
                 return Task.CompletedTask;
             }
 
