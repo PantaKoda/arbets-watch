@@ -37,6 +37,9 @@ export function Banners(props: { show: readonly BannerKind[] }) {
                   <a class="button small primary" href={to("/filters/places")}>
                     Set up filters
                   </a>
+                  <a class="button small quiet" href={to("/filters/templates")}>
+                    Start from a template
+                  </a>
                   <a class="button small quiet" href={helpHref("filters")}>
                     How filters work
                   </a>

@@ -5,6 +5,7 @@ import {
   WordsPage,
 } from "./Filters";
 import { HelpPage } from "./Help";
+import { TemplatesPage } from "./TemplatesPage";
 import { AdScreen, CheckScreen, LISTS, ListScreen, NoReplyScreen } from "./Lists";
 import { BASE } from "./nav";
 import { ApplicationsPage, HidingPage, PreferencesPage, VersionsPage } from "./Rating";
@@ -29,6 +30,7 @@ export const routes = defineRoutes([
     component: FiltersLayout,
     children: [
       { path: "/", component: FiltersOverview },
+      { path: "/templates", component: TemplatesPage },
       { path: "/places", component: PlacesPage },
       { path: "/hours", component: HoursPage },
       { path: "/title", component: () => <WordsPage field="title" /> },

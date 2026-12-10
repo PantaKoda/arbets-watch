@@ -227,6 +227,11 @@ export function HelpPage() {
             <a href={to("/filters/rerun")}>Re-run</a>.
           </p>
           <p>
+            <strong>Templates</strong> are example rules for common jobs, such as Python developer, warehouse staff or cleaner. They are examples to
+            adapt, not finished filters: each one sets occupations and title or text words, never places or hours, and says what it leaves out. Using
+            one loads it as unsaved changes, and you preview and save as above. See <a href={to("/filters/templates")}>Filters → Templates</a>.
+          </p>
+          <p>
             <strong>Nothing is deleted by a filter.</strong> In Filtered out, “Should have been kept” moves an ad to To review. Filtered-out ads you
             never touch are cleared after 30 days (<a href={to("/settings/storage")}>Settings → Storage</a>).
           </p>

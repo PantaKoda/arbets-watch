@@ -132,7 +132,14 @@ export function FiltersOverview() {
           )}
         </For>
       </ul>
-      <div class="card-grid">
+      <div class="card-grid two">
+        <a class="link-card" href={to("/filters/templates")}>
+          <Icon name="briefcase" />
+          <span>
+            <strong>Templates</strong>
+            <span class="muted small">Example rules for common jobs, to start from and adapt.</span>
+          </span>
+        </a>
         <a class="link-card" href={to("/filters/preview")}>
           <Icon name="eye" />
           <span>

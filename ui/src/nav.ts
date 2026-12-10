@@ -55,6 +55,7 @@ export const NAV: readonly NavEntry[] = [
     hint: "The rules that decide which new ads reach To review.",
     items: [
       { label: "Overview", href: to("/filters"), hint: "Every rule and its current value." },
+      { label: "Templates", href: to("/filters/templates"), hint: "Example rules for common jobs, to start from." },
       { label: "Places", href: to("/filters/places"), hint: "Län and municipalities." },
       { label: "Working hours", href: to("/filters/hours"), hint: "Full time, part time, not given." },
       { label: "Title words", href: to("/filters/title"), hint: "Words a title must or must not have." },
