@@ -15,7 +15,11 @@ function files(dir) {
   });
 }
 
-const all = files(root).map((path) => ({ name: relative(root, path), text: readFileSync(path, 'utf8') }));
+// wwwroot/app is the Vite build of ui/ (not in git): Solid's own runtime, held by the "solid" Trusted Types policy of
+// that path's CSP. Its sources are checked below instead.
+const all = files(root)
+  .map((path) => ({ name: relative(root, path).replaceAll('\\', '/'), text: readFileSync(path, 'utf8') }))
+  .filter((f) => !f.name.startsWith('app/'));
 const scripts = all.filter((f) => f.name.endsWith('.js'));
 const html = all.filter((f) => f.name.endsWith('.html'));
 
@@ -66,10 +70,17 @@ test('links built in script drop the opener and the referrer too', () => {
   assert.equal(app.match(/\.target = /g).length, 1, 'every external link goes through externalAnchor');
 });
 
-test('the inbox builds its outside links the same way', () => {
-  const inbox = scripts.find((f) => f.name.endsWith('inbox.js')).text;
-  assert.ok(inbox.includes("anchor.rel = 'noopener noreferrer'"));
-  assert.equal(inbox.match(/\.target = /g).length, 1, 'every external link goes through externalAnchor');
+test('the phone interface writes no markup and builds no form', () => {
+  const ui = join(root, '..', '..', '..', 'ui', 'src');
+  const forbidden = /innerHTML|outerHTML|insertAdjacentHTML|setHTML|createContextualFragment|document\.write|\beval\(|new Function|srcdoc|DOMParser|<form\b/;
+  const sources = files(ui).filter((path) => /\.tsx?$/.test(path) && !path.endsWith('trusted-types.ts'));
+  assert.ok(sources.length > 5);
+  for (const path of sources) {
+    const text = readFileSync(path, 'utf8');
+    assert.ok(!forbidden.test(text), relative(ui, path));
+    if (/\.test\.tsx?$/.test(path)) continue; // tests hold sample addresses
+    assert.ok(!/https?:\/\//.test(text.replace(/https:\/\/arbetsformedlingen\.se[^\s'"`]*/g, '')), `${relative(ui, path)}: outside origin`);
+  }
 });
 
 test('no key or token handling exists in the frontend', () => {
