@@ -154,7 +154,7 @@ same groups as expandable sections. The current page is marked. `ui/src/nav.ts` 
 
 - **Review** `/app/review` · **Papers** `/app/papers` · **Applied** `/app/applied`
 - **Lists**: Skipped, Filtered out, Hidden by rating, Weekly check, No reply yet
-- **Filters**: Overview, Places, Working hours, Title words, Description words, Employers, Requirements, Occupations
+- **Filters**: Overview, Templates, Places, Working hours, Title words, Description words, Employers, Requirements, Occupations
   and employment, Reposts, Preview and save, Re-run on earlier ads, Import or export
 - **Rating**: Preferences, Earlier versions, Hiding
 - **Settings**: Appearance, Applications, Storage, Downloads, The PC
@@ -167,6 +167,23 @@ same groups as expandable sections. The current page is marked. `ui/src/nav.ts` 
 län", "Off"). Each group has its own page; all of them edit one draft, kept for the browser tab in `sessionStorage`
 and dropped if the saved rules change underneath it. An "unsaved changes" bar leads to Preview and save, which tests
 the draft on recent ads; only the exact draft previewed can be saved. Re-run asks in a dialog first.
+
+**Templates.** `/app/filters/templates` offers example rules for common jobs, as starting points to adapt: sixteen in
+three groups (IT and data; warehouse, transport and industry; service and care), in `ui/src/templates.json`. A template
+is a rules file without places and working hours: a keep-only occupation-group rule, refined with Swedish and English
+title or description words where the groups are broad, plus a line on what it keeps and one on what it leaves out.
+"Use this template" loads it into the draft as unsaved changes and goes to Preview; when the draft already has word or
+occupation rules, a dialog asks whether to replace them or add to them (lists are combined; for an occupation rule in
+the other mode the template's is used). Places, hours, employers, requirements and reposts never change. "Try it"
+sends the template with the person's places and hours to the preview endpoint without loading it. Templates are
+static data; no table or endpoint was added.
+
+Every occupation a template names is checked against `ui/scripts/occupation-taxonomy.json`, a snapshot of the JobTech
+occupation fields and groups written by `node ui/scripts/occupation-taxonomy.mjs` (taxonomy version 32). Each
+template, with all of Sweden and all hours added, must pass `WatchProfile.TryParse`, the same check as an imported
+rules file (`FilterTemplateTests`). `ARBETSWATCH_TEMPLATE_REPORT=<file> dotnet test --filter Live_report` runs every
+template through the rule engine over the JobSearch ads of the last 30 days in its occupation groups and writes counts
+and sample titles; it needs the network and is skipped otherwise.
 
 **Themes.** System (the default), Light or Dark, with six palettes of each (light: Daylight, Meadow, Sand, Lavender,
 Harbour, Rose; dark: Night, Forest, Ember, Plum, Deep sea, Graphite), chosen under Settings → Appearance and kept per
