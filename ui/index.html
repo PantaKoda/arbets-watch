@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <!-- Applies this device's saved theme before anything paints. A file, since the CSP allows no inline script. -->
+  <script src="/app/theme-boot.js"></script>
   <!-- Without a nonce: UI SDK then adds its CSS as constructed stylesheets, which style-src 'self' allows. -->
   <meta property="csp-nonce">
   <title>ArbetsWatch</title>

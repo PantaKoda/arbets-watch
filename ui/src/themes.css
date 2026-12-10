@@ -1,0 +1,324 @@
+/*
+ * Colour themes: one complete palette each, as design tokens. The page's <html> carries data-theme="<mode>-<name>"
+ * (set before first paint by /app/theme-boot.js) and data-mode; a swatch in Settings → Appearance carries the same
+ * attribute to show that palette in place.
+ *
+ * Every theme must keep text and controls at WCAG AA: scripts/contrast.mjs reads this file and checks each pair
+ * (npm run contrast; also a unit test). Only #rrggbb values here, so the checker reads exactly what the browser paints.
+ *
+ * Tokens:
+ *   --bg            page background            --surface / --surface-raised / --surface-sunken   cards, menus, wells
+ *   --text          body text                  --text-muted                                     secondary text
+ *   --border        hairlines                  --border-strong                                  control outlines (3:1)
+ *   --accent        primary buttons, marks     --on-accent      text on --accent
+ *   --accent-soft   tinted backgrounds         --accent-ink     accent-coloured text and links
+ *   --ok/--warn/--danger           status text and icons     --*-soft   their tinted backgrounds
+ *   --on-danger     text on a --danger button  --focus          focus rings
+ */
+
+/* Defaults, for a stored name that is no longer a theme. */
+:root,
+:root[data-theme="light-daylight"],
+[data-theme="light-daylight"] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eceef2;
+  --text: #191c22;
+  --text-muted: #575e6b;
+  --border: #dde1e7;
+  --border-strong: #7a8291;
+  --accent: #2451c9;
+  --on-accent: #ffffff;
+  --accent-soft: #e7edfb;
+  --accent-ink: #1f47b3;
+  --ok: #19703a;
+  --ok-soft: #e3f3e8;
+  --warn: #855400;
+  --warn-soft: #fbf0d6;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e7;
+  --on-danger: #ffffff;
+  --focus: #2451c9;
+}
+
+:root[data-mode="dark"],
+:root[data-theme="dark-night"],
+[data-theme="dark-night"] {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --surface: #161a21;
+  --surface-raised: #1d222b;
+  --surface-sunken: #0a0c10;
+  --text: #e6e9ef;
+  --text-muted: #a2aab8;
+  --border: #2a303b;
+  --border-strong: #6c7586;
+  --accent: #7aa2ff;
+  --on-accent: #0a1022;
+  --accent-soft: #1a2640;
+  --accent-ink: #94b4ff;
+  --ok: #63d08e;
+  --ok-soft: #12271b;
+  --warn: #efc061;
+  --warn-soft: #2c2312;
+  --danger: #ff8f85;
+  --danger-soft: #361613;
+  --on-danger: #1c0705;
+  --focus: #94b4ff;
+}
+
+/* ---- Light -------------------------------------------------------------------------------------------------------- */
+
+:root[data-theme="light-meadow"],
+[data-theme="light-meadow"] {
+  color-scheme: light;
+  --bg: #f3f6f1;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e8eee4;
+  --text: #17211a;
+  --text-muted: #526058;
+  --border: #d6dfd2;
+  --border-strong: #74827a;
+  --accent: #2b7039;
+  --on-accent: #ffffff;
+  --accent-soft: #e2f0e3;
+  --accent-ink: #256433;
+  --ok: #1d6b37;
+  --ok-soft: #e1f1e4;
+  --warn: #835200;
+  --warn-soft: #f8eed3;
+  --danger: #ad2a1f;
+  --danger-soft: #f9e8e4;
+  --on-danger: #ffffff;
+  --focus: #2b7039;
+}
+
+:root[data-theme="light-sand"],
+[data-theme="light-sand"] {
+  color-scheme: light;
+  --bg: #f7f2e9;
+  --surface: #fffdf8;
+  --surface-raised: #fffdf8;
+  --surface-sunken: #efe7d8;
+  --text: #2a2118;
+  --text-muted: #67594a;
+  --border: #e3d9c6;
+  --border-strong: #867661;
+  --accent: #a8481a;
+  --on-accent: #ffffff;
+  --accent-soft: #f8e7da;
+  --accent-ink: #973f14;
+  --ok: #3b6a1e;
+  --ok-soft: #e9f0dc;
+  --warn: #7f5300;
+  --warn-soft: #f6eccd;
+  --danger: #a82a22;
+  --danger-soft: #f8e5e0;
+  --on-danger: #ffffff;
+  --focus: #a8481a;
+}
+
+:root[data-theme="light-lavender"],
+[data-theme="light-lavender"] {
+  color-scheme: light;
+  --bg: #f6f4fb;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ece8f6;
+  --text: #1f1a2d;
+  --text-muted: #5c5571;
+  --border: #e0daee;
+  --border-strong: #7f7797;
+  --accent: #6638c2;
+  --on-accent: #ffffff;
+  --accent-soft: #eee7fb;
+  --accent-ink: #5a30ad;
+  --ok: #1d6b3d;
+  --ok-soft: #e3f1e8;
+  --warn: #805200;
+  --warn-soft: #f8efd5;
+  --danger: #b0262b;
+  --danger-soft: #fae8ea;
+  --on-danger: #ffffff;
+  --focus: #6638c2;
+}
+
+:root[data-theme="light-harbour"],
+[data-theme="light-harbour"] {
+  color-scheme: light;
+  --bg: #f1f6f7;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e4edef;
+  --text: #13222a;
+  --text-muted: #4d6168;
+  --border: #d2e0e3;
+  --border-strong: #6c848a;
+  --accent: #0a6b7c;
+  --on-accent: #ffffff;
+  --accent-soft: #dff0f3;
+  --accent-ink: #085f6e;
+  --ok: #1b6b3b;
+  --ok-soft: #e0f1e6;
+  --warn: #7f5200;
+  --warn-soft: #f7eed5;
+  --danger: #ab2a22;
+  --danger-soft: #f9e8e5;
+  --on-danger: #ffffff;
+  --focus: #0a6b7c;
+}
+
+:root[data-theme="light-rose"],
+[data-theme="light-rose"] {
+  color-scheme: light;
+  --bg: #faf4f5;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f3e7ea;
+  --text: #2a191e;
+  --text-muted: #69525c;
+  --border: #ebdae0;
+  --border-strong: #917883;
+  --accent: #b3304f;
+  --on-accent: #ffffff;
+  --accent-soft: #fae6eb;
+  --accent-ink: #a12a47;
+  --ok: #1d6b3a;
+  --ok-soft: #e2f1e6;
+  --warn: #805100;
+  --warn-soft: #f8eed4;
+  --danger: #a8261c;
+  --danger-soft: #f9e7e3;
+  --on-danger: #ffffff;
+  --focus: #b3304f;
+}
+
+/* ---- Dark --------------------------------------------------------------------------------------------------------- */
+
+:root[data-theme="dark-forest"],
+[data-theme="dark-forest"] {
+  color-scheme: dark;
+  --bg: #0d1310;
+  --surface: #141c17;
+  --surface-raised: #1a241e;
+  --surface-sunken: #090e0b;
+  --text: #e2ebe4;
+  --text-muted: #9db1a3;
+  --border: #25322a;
+  --border-strong: #63776a;
+  --accent: #5cc97a;
+  --on-accent: #06140a;
+  --accent-soft: #15301e;
+  --accent-ink: #7dd895;
+  --ok: #6fd596;
+  --ok-soft: #12291b;
+  --warn: #e9c063;
+  --warn-soft: #2a2413;
+  --danger: #ff8f84;
+  --danger-soft: #351714;
+  --on-danger: #1c0705;
+  --focus: #7dd895;
+}
+
+:root[data-theme="dark-ember"],
+[data-theme="dark-ember"] {
+  color-scheme: dark;
+  --bg: #14100d;
+  --surface: #1d1713;
+  --surface-raised: #251e19;
+  --surface-sunken: #0e0b09;
+  --text: #f1e8de;
+  --text-muted: #b7a593;
+  --border: #342b24;
+  --border-strong: #7a6a5b;
+  --accent: #ff9c52;
+  --on-accent: #1c0d02;
+  --accent-soft: #3a2414;
+  --accent-ink: #ffae70;
+  --ok: #8fd17a;
+  --ok-soft: #1c2814;
+  --warn: #f2c35e;
+  --warn-soft: #2f2511;
+  --danger: #ff8d80;
+  --danger-soft: #3a1612;
+  --on-danger: #1c0705;
+  --focus: #ffae70;
+}
+
+:root[data-theme="dark-plum"],
+[data-theme="dark-plum"] {
+  color-scheme: dark;
+  --bg: #120f19;
+  --surface: #1a1623;
+  --surface-raised: #221d2e;
+  --surface-sunken: #0c0a11;
+  --text: #ebe6f4;
+  --text-muted: #aca2c1;
+  --border: #2e283f;
+  --border-strong: #72688b;
+  --accent: #b596ff;
+  --on-accent: #160c2c;
+  --accent-soft: #2a2145;
+  --accent-ink: #c5adff;
+  --ok: #6ccf93;
+  --ok-soft: #13281c;
+  --warn: #ecc062;
+  --warn-soft: #2c2413;
+  --danger: #ff8e8a;
+  --danger-soft: #371619;
+  --on-danger: #1c0708;
+  --focus: #c5adff;
+}
+
+:root[data-theme="dark-deepsea"],
+[data-theme="dark-deepsea"] {
+  color-scheme: dark;
+  --bg: #0a1315;
+  --surface: #101c1f;
+  --surface-raised: #162529;
+  --surface-sunken: #070d0f;
+  --text: #ddedef;
+  --text-muted: #98b4b8;
+  --border: #203236;
+  --border-strong: #5d7b80;
+  --accent: #42c6d6;
+  --on-accent: #03171a;
+  --accent-soft: #11313a;
+  --accent-ink: #6fd7e3;
+  --ok: #69d29a;
+  --ok-soft: #10281d;
+  --warn: #ebc161;
+  --warn-soft: #29240f;
+  --danger: #ff8f86;
+  --danger-soft: #341614;
+  --on-danger: #1c0705;
+  --focus: #6fd7e3;
+}
+
+:root[data-theme="dark-graphite"],
+[data-theme="dark-graphite"] {
+  color-scheme: dark;
+  --bg: #101010;
+  --surface: #191919;
+  --surface-raised: #212121;
+  --surface-sunken: #0a0a0a;
+  --text: #ececec;
+  --text-muted: #a8a8a8;
+  --border: #2d2d2d;
+  --border-strong: #767676;
+  --accent: #f2c443;
+  --on-accent: #1a1300;
+  --accent-soft: #33290a;
+  --accent-ink: #f5cf63;
+  --ok: #6dd394;
+  --ok-soft: #13281b;
+  --warn: #f2c443;
+  --warn-soft: #2e2509;
+  --danger: #ff8f85;
+  --danger-soft: #361613;
+  --on-danger: #1c0705;
+  --focus: #f5cf63;
+}
