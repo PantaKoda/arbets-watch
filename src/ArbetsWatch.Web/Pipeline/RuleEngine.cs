@@ -130,11 +130,15 @@ public static class RuleEngine
             var passed = trials.Where(t => t.Drop is null).ToList();
             if (passed.Count == 0)
             {
-                var nearest = trials.OrderByDescending(t => t.Passed).First();
+                // The search that passed the most of its rules; when several tie, the first of them, named as an example
+                // rather than as the nearest.
+                var best = trials.Max(t => t.Passed);
+                var nearest = trials.First(t => t.Passed == best);
+                var label = trials.Count(t => t.Passed == best) == 1 ? "Nearest" : "For example";
                 var missed = trials.Count == 1
                     ? trials[0].Drop!
                     : Drop("searches",
-                        $"Dropped: matched none of your {trials.Count} searches. Nearest, {Quote(nearest.Search.Name)}: {Lower(nearest.Drop!.Reason["Dropped: ".Length..])}");
+                        $"Dropped: matched none of your {trials.Count} searches. {label}, {Quote(nearest.Search.Name)}: {Lower(nearest.Drop!.Reason["Dropped: ".Length..])}");
                 return shared is not null && Position(shared.Rule) < Position(missed.Rule) ? shared : missed;
             }
 

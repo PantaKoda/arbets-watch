@@ -132,8 +132,8 @@ function TemplateCard(props: { template: FilterTemplate }) {
       <div class="template-head">
         <h3 id={headingId()}>{props.template.name}</h3>
         <label class="check template-pick">
-          <input type="checkbox" checked={picked()} onChange={(e) => pick(e.currentTarget.checked)} aria-describedby={headingId()} />
-          <span>Choose</span>
+          <input type="checkbox" checked={picked()} onChange={(e) => pick(e.currentTarget.checked)} aria-label={`Choose ${props.template.name}`} />
+          <span aria-hidden="true">Choose</span>
         </label>
       </div>
       <p>{props.template.keeps}</p>

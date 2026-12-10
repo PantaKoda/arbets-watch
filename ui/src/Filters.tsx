@@ -1161,7 +1161,7 @@ function PreviewView(props: { p: Preview; stale: boolean }) {
       </Show>
       <div class="stat-row">
         <div class="stat">
-          <span class="stat-value">{keptText()}</span>
+          <span class={t().unsure > 0 ? "stat-value range" : "stat-value"}>{keptText()}</span>
           <span class="stat-label">would be kept</span>
         </div>
         <div class="stat">

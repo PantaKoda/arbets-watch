@@ -91,6 +91,11 @@ public sealed class SearchTests
         Assert.StartsWith("Dropped: matched none of your 2 searches. Nearest, “Python developer”: the description has none of “python”",
             decision.Reason, StringComparison.Ordinal);
         Assert.Empty(decision.Matched);
+
+        // Both fail on their first rule: neither is nearer, so the first is named as an example.
+        var nurse = Decide(TwoSearches, Input(NurseFacts("2")));
+        Assert.StartsWith("Dropped: matched none of your 2 searches. For example, “Python developer”: the occupation group",
+            nurse.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
