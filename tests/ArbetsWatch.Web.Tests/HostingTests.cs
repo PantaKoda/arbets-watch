@@ -215,6 +215,28 @@ public sealed class HostingTests
         Assert.Equal(HttpStatusCode.BadRequest, (await web.Http.SendAsync(other)).StatusCode);
     }
 
+    [Fact]
+    public async Task The_interface_s_addresses_keep_the_host_check_and_take_no_writes_in_private_mode()
+    {
+        await using var web = await PrivateAsync();
+
+        var allowed = new HttpRequestMessage(HttpMethod.Get, "/app/filters/places");
+        allowed.Headers.Host = "arbetswatch.example-tailnet.ts.net";
+        var page = await web.Http.SendAsync(allowed);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal(WebFixture.AppPage, await page.Content.ReadAsStringAsync());
+
+        var other = new HttpRequestMessage(HttpMethod.Get, "/app/filters/places");
+        other.Headers.Host = "attacker.example";
+        var refused = await web.Http.SendAsync(other);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.NotEqual(WebFixture.AppPage, await refused.Content.ReadAsStringAsync());
+
+        var write = new HttpRequestMessage(HttpMethod.Post, "/app/review") { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        write.Headers.Host = "arbetswatch.example-tailnet.ts.net";
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await web.Http.SendAsync(write)).StatusCode);
+    }
+
     [Theory]
     [MemberData(nameof(WorkerRoutes))]
     public async Task Every_worker_route_needs_a_token_of_its_own_scope(string method, string path, WorkerScope scope, string? body)

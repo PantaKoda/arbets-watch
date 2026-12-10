@@ -31,6 +31,7 @@ internal sealed class WebFixture : IAsyncDisposable
     public const string Goteborg = "PVZL_BQT_XtL";
     public const string DeepLKey = "00000000-0000-0000-0000-000000000000:fx";
     public const string DescriptionMarker = "HEMLIGBESKRIVNING";
+    public const string AppPage = "<!doctype html><title>app page</title>";
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "arbetswatch-web-tests", Guid.NewGuid().ToString("N"));
     private readonly RefreshCoordinator _coordinator;
@@ -60,12 +61,17 @@ internal sealed class WebFixture : IAsyncDisposable
                 NullLogger.Instance, detailsSpacing: TimeSpan.Zero);
         }
 
+        // The interface's page, whether or not ui/ was built on this machine.
+        var appDirectory = Directory.CreateDirectory(Path.Combine(_directory, "app")).FullName;
+        File.WriteAllText(Path.Combine(appDirectory, "index.html"), AppPage);
+
         App = WebApp.Build(
             new WebAppDependencies(Store, _coordinator, places, Details, translation, time, Port: 0)
             {
                 Hosting = Hosting,
                 Pipeline = Pipeline,
                 AppVersion = "test",
+                AppFiles = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(appDirectory),
             },
             args,
             logging =>

@@ -33,6 +33,12 @@ public sealed record WebAppDependencies(
     public BoundedFileLoggerProvider? FileLog { get; init; }
 
     public string AppVersion { get; init; } = "dev";
+
+    /// <summary>
+    /// The phone interface's built files (wwwroot/app), read for its page at addresses of its own like /app/review. Null
+    /// means wwwroot/app; tests give their own.
+    /// </summary>
+    public Microsoft.Extensions.FileProviders.IFileProvider? AppFiles { get; init; }
 }
 
 /// <summary>
@@ -182,7 +188,31 @@ public static class WebApp
             WorkerApi.Map(app, deps, pipeline, new WorkerAuth(hosting.Tokens));
         }
 
+        // The phone interface routes in the browser: /app/review or /app/filters/places name its screens, not files, so a
+        // reload or a pasted link must get its page. Only reading, only under /app, and only for a last segment without a
+        // dot: an asset that isn't there stays a 404, and the static files above are served before this is reached.
+        var appFiles = deps.AppFiles ?? AppFilesIn(Path.Combine(app.Environment.WebRootPath, "app"));
+        app.MapMethods("/app/{**path}", [HttpMethods.Get, HttpMethods.Head], (string? path) => AppPage(appFiles, path));
+
         return app;
+    }
+
+    /// <summary>A server built without the interface (ui/ not built) has no wwwroot/app; its addresses are then 404s.</summary>
+    private static Microsoft.Extensions.FileProviders.IFileProvider AppFilesIn(string directory) =>
+        Directory.Exists(directory)
+            ? new Microsoft.Extensions.FileProviders.PhysicalFileProvider(directory, Microsoft.Extensions.FileProviders.Physical.ExclusionFilters.Sensitive)
+            : new Microsoft.Extensions.FileProviders.NullFileProvider();
+
+    internal static IResult AppPage(Microsoft.Extensions.FileProviders.IFileProvider files, string? path)
+    {
+        var last = (path ?? "").TrimEnd('/');
+        last = last[(last.LastIndexOf('/') + 1)..];
+        if (last.Contains('.', StringComparison.Ordinal) || files.GetFileInfo("index.html") is not { Exists: true, IsDirectory: false } page)
+        {
+            return Results.NotFound();
+        }
+
+        return Results.Stream(page.CreateReadStream(), "text/html; charset=utf-8");
     }
 
     /// <summary>The address the server listens on, once it has started.</summary>

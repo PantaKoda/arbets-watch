@@ -177,6 +177,70 @@ public sealed class SecurityTests
         Assert.DoesNotContain("allow-duplicates", csp, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("/app/review")]
+    [InlineData("/app/review/")]
+    [InlineData("/app/review/12345?page=2")]
+    [InlineData("/app/filters/places")]
+    [InlineData("/APP/Settings/appearance")]
+    [InlineData("/app/no-such-screen")]
+    public async Task The_interface_s_own_addresses_get_its_page(string path)
+    {
+        await using var web = await WebFixture.StartAsync();
+
+        var response = await web.Http.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.Code());
+        Assert.Equal(WebFixture.AppPage, await response.Content.ReadAsStringAsync());
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.EndsWith("trusted-types solid", string.Join(' ', response.Headers.GetValues("Content-Security-Policy")), StringComparison.Ordinal);
+        Assert.True(response.Headers.CacheControl?.NoCache, "Cache-Control: no-cache");
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+    }
+
+    [Theory]
+    [InlineData("/app/assets/missing.js")]
+    [InlineData("/app/review/index.css")]
+    [InlineData("/app/appsettings.json")]
+    [InlineData("/app/..%2fArbetsWatch.Web.dll")]
+    [InlineData("/app/%2e%2e/%2e%2e/ArbetsWatch.Web.dll")]
+    [InlineData("/apple/review")]
+    [InlineData("/application/review")]
+    public async Task Files_and_other_paths_do_not_get_the_interface_s_page(string path)
+    {
+        await using var web = await WebFixture.StartAsync();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(web.BaseAddress + path.TrimStart('/'), new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
+        var response = await web.Http.SendAsync(request);
+
+        Assert.Contains(response.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.BadRequest });
+        Assert.NotEqual(WebFixture.AppPage, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task The_interface_s_addresses_are_only_read(string method)
+    {
+        await using var web = await WebFixture.StartAsync();
+
+        var response = await web.Http.SendWithAsync(new HttpMethod(method), "/app/review");
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.Code());
+    }
+
+    [Fact]
+    public async Task A_head_request_for_an_interface_address_has_no_body()
+    {
+        await using var web = await WebFixture.StartAsync();
+
+        var response = await web.Http.SendWithAsync(HttpMethod.Head, "/app/applied");
+
+        Assert.Equal(HttpStatusCode.OK, response.Code());
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
     [Fact]
     public async Task Api_answers_are_never_cached()
     {
