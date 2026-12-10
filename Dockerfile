@@ -3,11 +3,22 @@
 # Build:  docker build -t arbetswatch-web .
 # Run:    docker run -d --name arbetswatch -v arbetswatch-data:/data -p 127.0.0.1:5317:5317 \
 #           -e ARBETSWATCH_WEB_MODE=private -e ARBETSWATCH_WEB_HOSTS=arbetswatch.<tailnet>.ts.net \
+#           -e ARBETSWATCH_PG='Host=...;Port=5432;Database=postgres;Username=arbetswatch;Password=...' \
 #           -e ARBETSWATCH_TOKEN_TRIAGE=... -e ARBETSWATCH_TOKEN_DOCUMENTS=... -e ARBETSWATCH_TOKEN_BACKUP=... \
 #           arbetswatch-web
 #
-# The image holds no secret: tokens and the optional DeepL key come from the environment at run time. All state is
-# under /data (the ad cache, which downloads again, and pipeline.db, which doesn't: back it up through the export).
+# The image holds no secret: the Postgres connection string, tokens and the optional DeepL key come from the
+# environment at run time. The pipeline's state is in Postgres (back it up through the export); /data holds only the
+# ad cache, which downloads again.
+
+# ---- Phone interface ----------------------------------------------------------------------------------------
+# Vite writes it to src/ArbetsWatch.Web/wwwroot/app (ui/vite.config.ts); the build stage below copies it in.
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS ui
+WORKDIR /src/ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY ui/ ./
+RUN npm run check && npm run build
 
 # ---- Build ------------------------------------------------------------------------------------------------
 # The SDK band must match global.json (10.0.4xx, latest patch).
@@ -22,6 +33,7 @@ RUN dotnet restore src/ArbetsWatch.Web/ArbetsWatch.Web.csproj --locked-mode
 
 COPY src/ArbetsWatch.Core/ src/ArbetsWatch.Core/
 COPY src/ArbetsWatch.Web/ src/ArbetsWatch.Web/
+COPY --from=ui /src/src/ArbetsWatch.Web/wwwroot/app/ src/ArbetsWatch.Web/wwwroot/app/
 # Framework-dependent and portable (no runtime identifier): the lock files stay as the Windows release needs them,
 # and SQLite's native library for linux-x64 or linux-arm64 is picked at run time.
 RUN dotnet publish src/ArbetsWatch.Web/ArbetsWatch.Web.csproj --configuration Release --no-restore --output /app \

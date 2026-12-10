@@ -1,6 +1,9 @@
 # Only what the web image needs goes into the build context.
 **/bin/
 **/obj/
+**/node_modules/
+# Built inside the image from ui/; a local build must not slip in instead.
+src/ArbetsWatch.Web/wwwroot/app/
 **/*.db
 **/*.db-wal
 **/*.db-shm
