@@ -571,6 +571,49 @@ public sealed class AdStore : IDisposable
             return published;
         }, cancellationToken);
 
+    /// <summary>
+    /// The current ads among <paramref name="ids"/> with when this monitor first saw them, in no particular order.
+    /// Unknown, removed and expired IDs are left out. At most 500 IDs per call.
+    /// </summary>
+    public Task<IReadOnlyList<AdRow>> QuerySummariesAsync(
+        IReadOnlyCollection<string> ids,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default) =>
+        Task.Run<IReadOnlyList<AdRow>>(() =>
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(ids.Count, 500);
+            if (ids.Count == 0)
+            {
+                return [];
+            }
+
+            using var connection = Connect();
+            using var command = connection.CreateCommand();
+            var names = new List<string>(ids.Count);
+            foreach (var id in ids)
+            {
+                var name = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"$id{names.Count}");
+                command.Parameters.AddWithValue(name, id);
+                names.Add(name);
+            }
+
+            command.CommandText = $"""
+                SELECT {Prefixed("s")}, st.first_seen_utc
+                FROM ad_summary s JOIN ad_state st ON st.id = s.id
+                WHERE s.id IN ({string.Join(", ", names)}) AND (s.last_publication_utc IS NULL OR s.last_publication_utc >= $now)
+                """;
+            command.Parameters.AddWithValue("$now", Ms(now));
+
+            var rows = new List<AdRow>(ids.Count);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add(new AdRow(ReadSummary(reader), false, reader.IsDBNull(16) ? now : FromMs(reader.GetInt64(16))));
+            }
+
+            return rows;
+        }, cancellationToken);
+
     // ---- Saved ads --------------------------------------------------------------------------------------
 
     /// <summary>
