@@ -93,8 +93,18 @@ function TemplateCard(props: { template: FilterTemplate }) {
       <Show when={trial()}>
         {(t) => (
           <p class="template-trial" role="status">
-            With your places and hours it would keep <strong>{t().result.kept}</strong> of the {t().result.evaluated} ads of the last {t().days}{" "}
-            days.
+            <Show
+              when={t().result.evaluated > 0}
+              fallback={
+                <>
+                  There are no ads from the last {t().days} days to try it on yet. Ads are brought in once filters are saved; a re-run brings in earlier
+                  ones.
+                </>
+              }
+            >
+              With your places and hours it would keep <strong>{t().result.kept}</strong> of the {t().result.evaluated} ads of the last {t().days}{" "}
+              days.
+            </Show>
             <Show when={t().result.awaitingDetails > 0}> {t().result.awaitingDetails} more are still waiting for their details.</Show>
           </p>
         )}

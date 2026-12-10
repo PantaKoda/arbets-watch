@@ -233,10 +233,15 @@ test("with rules of their own the person chooses: Add combines, and Try it previ
   render(() => <App history={history} />);
   await until(() => expect(card("Python developer")).toBeDefined());
 
-  // Try it: the template with the person's places and hours, sent to preview; the draft is untouched.
+  // Try it: the template with the person's places and hours, sent to preview; the draft is untouched. With no recent
+  // ads it says so rather than "0 of 0".
+  preview.evaluated = 0;
+  button(card("Cleaner"), "Try it").click();
+  await until(() => expect(card("Cleaner").querySelector(".template-trial")?.textContent).toContain("no ads from the last 30 days to try it on"));
+  preview.evaluated = 200;
   button(card("Python developer"), "Try it").click();
   await until(() => expect(card("Python developer").querySelector(".template-trial")?.textContent).toContain("keep 17 of the 200 ads"));
-  const tried = posted(fetch, "/api/pipeline/profile/preview")[0].profile as Profile;
+  const tried = posted(fetch, "/api/pipeline/profile/preview")[1].profile as Profile;
   expect(tried.worktime).toEqual(["full"]);
   expect(tried.title.require).toEqual([]);
   expect(tried.description.require).toEqual(["python"]);
@@ -247,8 +252,8 @@ test("with rules of their own the person chooses: Add combines, and Try it previ
   await until(() => expect(document.querySelector(".dialog-title")?.textContent).toBe("You already have word or occupation rules"));
   button(document, "Add to them").click();
   await until(() => expect(history.get()).toBe("/app/filters/preview"));
-  await until(() => expect(posted(fetch, "/api/pipeline/profile/preview").length).toBe(2));
-  const added = posted(fetch, "/api/pipeline/profile/preview")[1].profile as Profile;
+  await until(() => expect(posted(fetch, "/api/pipeline/profile/preview").length).toBe(3));
+  const added = posted(fetch, "/api/pipeline/profile/preview")[2].profile as Profile;
   expect(added.title.require).toEqual(["utvecklare"]);
   expect(added.description.require).toEqual(["python"]);
   expect(added.occupationGroups.concepts.length).toBe(4);

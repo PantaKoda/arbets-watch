@@ -253,7 +253,7 @@
       "group": "service",
       "name": "Restaurant and kitchen assistant",
       "keeps": "Kitchen and restaurant assistants, dishwashers, café staff and waiters.",
-      "leavesOut": "Cooks and chefs, and restaurant managers.",
+      "leavesOut": "The cooks' occupation group and restaurant managers. A cook ad filed as kitchen help still comes through.",
       "rules": {
         "schema": 1,
         "occupationGroups": {
