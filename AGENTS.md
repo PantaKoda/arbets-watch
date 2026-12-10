@@ -59,6 +59,8 @@ Show the age of the last successful refresh. Label counts as advertisements, sin
 
 Defer notifications, occupation filters, full-text search, multiple watch profiles, application tracking, an installer, and broader job-market providers.
 
+> **Web version (from 2026-12-10).** For the hosted web server only (`src/ArbetsWatch.Web`, see `docs/pipeline.md`), occupation filters, application tracking and notifications are in scope: the job-hunting inbox keeps keep/drop rules, ratings posted by the owner's own scripts, and an applied log. The desktop app's v0.1 scope above is unchanged. The server still never runs AI, holds the owner's CVs, or sends an application.
+
 Use repo-watch as a visual reference when its source is available. Inspect it before copying components or claiming compatibility. Its absence does not block building the specified UI. This app does not need GitHub authentication or a user account for public JobTech read access.
 
 ## 4. Data-source decisions

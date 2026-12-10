@@ -306,6 +306,34 @@ dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passe
 - On real processes: only `127.0.0.1:<port>` listens, with `ASPNETCORE_URLS`, `ASPNETCORE_PREFERHOSTINGURLS`, `Kestrel__Endpoints__*`, `ASPNETCORE_ENVIRONMENT=Development`, or `appsettings.json` beside the binary; a search word stays out of the log at `Logging__LogLevel__Microsoft.AspNetCore=Trace`; a foreign Host gets 400, no or cross-site header 403 in either path case, a preflight and POST 405; the network address is unreachable; a second copy exits with code 3 before syncing.
 - Not verified: a real DeepL round trip (no key; translation ran against a stub); a genuinely new ad arriving live (marks were simulated by moving the watch position back, and tested with fixtures); Firefox and Safari; the JobStream-offline state in the page (server reachable, upstream not); CI on GitHub, including the new Node step, which hasn't run.
 
+## Hosted pipeline (branch feat/hosted-pipeline, not deployed)
+
+Requested on 2026-12-10: the server side of a phone-usable job-hunting inbox on a private VPS behind Tailscale, with the owner's PC doing the AI work over a worker API. Design, rules, worker API contract, storage and retention, and Tailscale setup are in `docs/pipeline.md`; `docs/web.md` lists the modes.
+
+- Branch from `origin/main` with `origin/feat/web-app` merged (conflict only in this file). Main's 0.1.8 ad-ID search applied to the web branch's three paged queries, with a test.
+- Private mode (`ARBETSWATCH_WEB_MODE=private`): explicit listen address, fixed Host names, refuses to start without three distinct worker tokens. Loopback stays the default and unchanged (the 98 existing web tests pass untouched).
+- `pipeline.db`: versioned watch profile, explainable rules with repost detection, candidate states with leases, corrections, applied log, export marks. Feeder after each refresh; details from JobSearch per candidate.
+- Worker API with three bearer scopes (triage, documents, backup); `/healthz`; streamed export with checksums and `restore`; retention gated by the last export; low-disk guard; bounded file log; reset ad cache.
+- `inbox.html`: tabs, actions with undo, details, rules editor with preview-before-save, re-run, rules file import/export, storage screen. The main page gets an Inbox link, "Prepare papers" in ad details and the low-disk status.
+- `Dockerfile` (multi-stage, non-root, `/data` volume, health check) and a `web-linux` CI job (web tests, Node tests, image build, never pushed).
+- Core: one additive method, `AdStore.QuerySummariesAsync`. No schema change; `git diff origin/main -- src/ArbetsWatch.Desktop` is empty. Lock files unchanged: the image publishes framework-dependent without a runtime identifier, so Core's `win-x64` RuntimeIdentifiers need no Linux entries, and `scripts/publish-windows.ps1` is untouched.
+
+Validation on Windows 11:
+
+```text
+dotnet restore ArbetsWatch.slnx --locked-mode → ok; dotnet build -c Release --no-restore → 0 warnings, 0 errors
+dotnet test → Core 313 passed (1 new), Web 202 passed (104 new: rules, pipeline, hosting and worker routes)
+node --test tests/web/*.test.mjs → 43 passed (12 new)
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+```
+
+- Live, scratch data folder, real JobStream and JobSearch, at 375 × 812 in the built-in browser (Chromium): rules saved before the first snapshot finished (no baseline ad entered the inbox); place picker, hours, title words; preview on the real cache (781 earlier Göteborg/Mölndal ads, 64 dropped by the title rule with sentences); save disabled after an edit until previewed again; save; re-run over 1 day took in 165 ads and fetched their details; triage and documents worker routes driven with curl (claim, rate, repeat → `unchanged`, folder path refused); review tab ordered by rating, deadline shown, gaps listed; skip, undo, prepare, papers ready, I applied; filtered out with the rule, "should have been kept" recorded; details dialog; storage sizes; export link (ZIP, single use, marks exported); clear plan; retention save and validation; clear logs; reset ad cache (server stopped, cache deleted on restart, new snapshot, the new cache was recognised and watching restarted from then, with no baseline ad entering the inbox; exit code 75 follows from the marker still being there at stop, but the code itself wasn’t observed).
+- Docker Desktop (WSL 2): image builds with locked restore; container in private mode is healthy, runs as uid 1654; a foreign Host gets 400, no token 401, another scope's token 403, the backup export downloads. Full snapshot 41,739 ads in 90 s, cache 182 MB; memory peak about 280 MiB without a limit, about 190 MiB with `--memory=256m` (not OOM-killed, settled near 100 MiB).
+- Found and fixed while testing: rules saved before the first snapshot would have fed the whole baseline as new; a re-run counted reworded reasons as changes; undo on a moved card failed in the page; the place button stretched in the rules form.
+- Not verified: a real tailnet (`tailscale serve` Host header, phone over HTTPS), Coolify, the CI workflow on GitHub (the new job hasn't run), Firefox and Safari, a real browser file download of the export (checked by fetching the ticket URL in the page), the documents lease expiring in real time (tested with a fake clock), arm64.
+
+Paused on 2026-12-10 at the user's request: the personal pipeline state will most likely move to Supabase (Postgres) and the phone interface be rebuilt in TypeScript.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.

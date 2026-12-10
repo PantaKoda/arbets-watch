@@ -1,6 +1,11 @@
 # ArbetsWatch Web
 
-The desktop monitor as a local web app. **It is not hosted and is not ready to be**: it refuses to listen on anything but `127.0.0.1`. The section "Before hosting" lists what would have to change.
+The desktop monitor as a local web app. By default it refuses to listen on anything but `127.0.0.1` and serves a read-only API.
+
+Two opt-in additions, described in [pipeline.md](pipeline.md):
+
+- **The job-hunting inbox** (`ARBETSWATCH_PIPELINE=1`, or always in private mode): keep/drop rules, an inbox of new matching ads, a worker API for the owner's own scripts, storage control and export. It adds a fixed list of state-changing routes.
+- **Private mode** (`ARBETSWATCH_WEB_MODE=private`): one owner's server on a VPS, reachable only over Tailscale. It listens on one configured address for a fixed list of Host names and refuses to start without its worker tokens. It is not a public service: the section "Before hosting" still applies to anything wider.
 
 ```powershell
 dotnet run --project src/ArbetsWatch.Web --configuration Release
@@ -45,7 +50,7 @@ Each look overlaps the last by a minute, because the server stamps a sighting wh
 
 | Desktop | Web |
 |---|---|
-| Refresh asks JobStream now | Refresh re-reads the server's cache; the server checks every 5 minutes. There is deliberately no endpoint that makes the server do something. |
+| Refresh asks JobStream now | Refresh re-reads the server's cache; the server checks every 5 minutes. No endpoint makes the server fetch anything; the inbox's writes (pipeline.md) only change its own database. |
 | Poll interval, pause | Fixed on the server. |
 | Ctrl+F, Ctrl+S, Ctrl+B, Ctrl+D, … | Single keys (`/`, `s`, `b`, `d`, `j`, `k`, `g`, `l`), so browser shortcuts keep working. |
 | DeepL key typed into Settings, stored with DPAPI | `ARBETSWATCH_DEEPL_KEY` in the server's environment only. |
@@ -58,8 +63,9 @@ Each row is enforced in code and has tests in `tests/ArbetsWatch.Web.Tests/Secur
 
 | Risk | Protection |
 |---|---|
-| Exposure on the network | One explicit loopback listener. All configuration sources are cleared, so `ASPNETCORE_URLS`, `Kestrel__Endpoints__*`, `ASPNETCORE_PREFERHOSTINGURLS` and an `appsettings.json` beside the binary have no effect. At startup the server stops if any bound address isn't loopback. |
-| DNS rebinding from a hostile site | Only the Host names `localhost` and `127.0.0.1` are accepted. |
+| Exposure on the network | One explicit loopback listener unless private mode is chosen by name. All configuration sources are cleared, so `ASPNETCORE_URLS`, `Kestrel__Endpoints__*`, `ASPNETCORE_PREFERHOSTINGURLS` and an `appsettings.json` beside the binary have no effect. At startup the server stops if any bound address isn't the configured one (loopback by default). Private mode refuses to start without a listen address, Host names and all three worker tokens. |
+| DNS rebinding from a hostile site | Only the Host names `localhost` and `127.0.0.1` are accepted, plus in private mode the configured names. |
+| Writes (inbox only) | Off by default: every method but GET and HEAD gets 405. With the inbox on, POST is accepted only on a fixed list of routes, with `application/json` and a small body limit, the page header and a same-origin `Sec-Fetch-Site`. Worker routes take a bearer token instead of the header; see pipeline.md. |
 | Leaking the DeepL key | Read from the environment only and held by the server. No endpoint accepts or returns it; `/api/status` only says whether translation works. The frontend has no key handling at all. Tests assert it is absent from every answer and log under each DeepL outcome. |
 | Spending the DeepL quota or upstream requests | Only titles of cached ads can be translated, so it isn't a free translation service. Every API call must carry the page's own `X-ArbetsWatch` header: another site can't send it without a CORS preflight, and preflights are refused. `Sec-Fetch-Site` is checked as well. Upstream-costing calls are rate limited per client address, which on loopback is one shared budget. There is no cap on total DeepL characters. |
 | Hostile ad text (cross-site scripting) | All ad text reaches the DOM through `textContent`. The Content-Security-Policy allows only this origin's scripts and styles, with no inline code, and Trusted Types makes markup-writing DOM calls fail. |
@@ -83,13 +89,13 @@ Known limits:
 
 ## Before hosting
 
-Not done, on purpose. Each is a decision to make when hosting is on the table.
+Private mode (pipeline.md) covers one owner reaching their own server over Tailscale: the tailnet is the access control, Tailscale's HTTPS is the TLS. Anything wider, such as a public address or other users, still needs each item below decided.
 
-- [ ] Replace the hard-coded loopback listener and its startup check with an explicit, opt-in setting, and set the allowed Host names to the real domain. `X-ArbetsWatch` stops other sites' pages, not scripts, so it is no substitute for real limits.
-- [ ] TLS and HSTS. Terminate at a reverse proxy, and if so, configure forwarded headers precisely, or rate limiting sees one client (the proxy).
+- [x] Replace the hard-coded loopback listener and its startup check with an explicit, opt-in setting, and set the allowed Host names to the real domain (private mode). `X-ArbetsWatch` stops other sites' pages, not scripts, so it is no substitute for real limits: the tailnet is.
+- [ ] TLS and HSTS for anything but Tailscale. Terminate at a reverse proxy, and if so, configure forwarded headers precisely, or rate limiting sees one client (the proxy).
 - [ ] Decide on the DeepL key. A server-wide key means anonymous visitors spend your quota: put translation behind a login, add a global character budget, or remove it.
 - [ ] Decide whether the 450 MB snapshot and search scans can run on the intended host, and add a global limit on concurrent searches.
 - [ ] Review what visitors' query strings reveal to the host and its proxy logs, and publish a privacy note (GDPR: IP addresses in logs are personal data).
 - [ ] Check JobTech's terms and rate limits for a service used by others, and set a contact in the User-Agent.
-- [ ] Run a dependency and container scan in CI, and run the process as an unprivileged user with secrets from a secret manager, not a file.
+- [ ] Run a dependency and container scan in CI. (The container already runs as an unprivileged user and takes its tokens from the environment.)
 - [ ] Get an independent security review. The tests here show the listed protections work, not that the list is complete.
