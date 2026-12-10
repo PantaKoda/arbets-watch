@@ -244,6 +244,26 @@ dotnet test → 272 passed (8 new in ReadingBookmarkTests: exact match, missing 
 - Live on copies of the real database in a separate data folder: bookmarked a visible row (chip and filled icon, "Go to bookmark" appeared); with the bookmark on ad 600 of the filtered list, Go to bookmark brought that row to the top of the list, selected (`docs/images/bookmark.png`); after deleting that ad from the copy and going to the bookmark from the Saved tab, the app switched to All ads and landed on the next ad, marked "You stopped near here".
 - Not verified live: Ctrl+B and Ctrl+G (synthetic keys can't reach a background test window), and the hover-only visibility of the row button (checked through UI Automation only).
 
+## Export for LLM analysis (branch feat/export-for-llm, not released)
+
+Requested by the user on 2026-12-10: export the latest 100 ads as JSON or CSV with the chosen filters applied, to feed them to an LLM.
+
+- Core (`src/ArbetsWatch.Core/Export`): `AdExporter` takes the newest 100 ads of the filtered list (places, worktime, search; same query and order as the window) or of the Saved tab. The cache keeps only a folded search form of descriptions, so the readable description, requirements, salary, deadline and apply link are fetched from JobSearch on request, 4 at a time; a failed or removed ad keeps its summary and gets `details_error`. `AdExportWriter`: indented UTF-8 JSON with a header (filters, matching count, order) and unescaped Swedish text; RFC 4180 CSV with a BOM and CRLF, formula-like cells (`= + - @`) prefixed with `'`. Times are Swedish local time with offset. Contact persons are left out. Exporting never marks ads read.
+- UI: **Export** link at the right of the tab row with a menu (JSON, CSV, "Include descriptions and requirements", on by default); a save dialog in Documents with a suggested `arbetswatch-ads-YYYY-MM-DD-HHmm` name; progress ("Fetching details 37/100…") with Cancel in place of the link; result in the footer. A cancelled or failed write deletes the partial file.
+
+Validation on Windows 11:
+
+```text
+dotnet restore --locked-mode → ok; dotnet build -c Release → 0 warnings, 0 errors
+dotnet test → 288 passed (16 new in ExportTests: limit/order/filters/search, no read marking, bounded concurrency and per-ad failures, cancellation, Saved list, JSON shape and times incl. winter offset, CSV quoting/BOM/formula guard, file names)
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed
+```
+
+- Live, on a copy of the real database in a scratch data folder, driven through UI Automation: JSON export of the real filter (Göteborg, Kungälv, Mölndal; Heltid + Ej angiven) gave 100 newest of 2,978 matching ads, all 100 with details fetched from JobSearch in about 2 s, 536 KB; CSV with descriptions off gave 24 KB, summary columns only, BOM and CRLF, "Saved 100 ads to ….csv" in the footer.
+- Found live and fixed: the menu checkbox binding was one-way by default, so unticking it didn't take effect; it is now two-way.
+- Not verified live: Cancel during the details fetch (covered by a Core test), the Saved-tab export, a failure with JobSearch unreachable, and the menu's look (no screenshot: the screenshot tool can't reach a non-installed build).
+- The web version (PR #23, separate branch) doesn't have export yet; `AdExporter` and `AdExportWriter` are ready to back an endpoint there.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.

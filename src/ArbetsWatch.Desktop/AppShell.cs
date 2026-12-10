@@ -1,4 +1,5 @@
 using ArbetsWatch.Core.Details;
+using ArbetsWatch.Core.Export;
 using ArbetsWatch.Core.Places;
 using ArbetsWatch.Core.Platform;
 using ArbetsWatch.Core.Settings;
@@ -15,6 +16,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
@@ -98,7 +100,8 @@ public sealed class AppShell : IShell, IDisposable
         _application = application;
 
         var viewModel = new MainViewModel(_store, _coordinator, _catalog, new BrowserLauncher(_loggers.CreateLogger<BrowserLauncher>()),
-            TimeProvider.System, _paths, _preferences, this, _loggers.CreateLogger<MainViewModel>(), _updates, _translation);
+            TimeProvider.System, _paths, _preferences, this, _loggers.CreateLogger<MainViewModel>(), _updates, _translation,
+            new AdExporter(_store, _catalog, _details, TimeProvider.System));
         var window = new MainWindow { DataContext = viewModel, Icon = LoadIcon() };
         _viewModel = viewModel;
         _window = window;
@@ -280,6 +283,29 @@ public sealed class AppShell : IShell, IDisposable
 
         _detailsWindow.Activate();
         _ = _detailsViewModel.LoadAsync(row);
+    }
+
+    public async Task<IStorageFile?> PickExportFileAsync(string suggestedName, AdExportFormat format)
+    {
+        if (_window is not { IsVisible: true } window)
+        {
+            return null;
+        }
+
+        var extension = AdExportWriter.FileExtension(format);
+        var type = format == AdExportFormat.Json
+            ? new FilePickerFileType("JSON") { Patterns = ["*.json"], MimeTypes = ["application/json"] }
+            : new FilePickerFileType("CSV (comma-separated)") { Patterns = ["*.csv"], MimeTypes = ["text/csv"] };
+        var documents = await window.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents).ConfigureAwait(true);
+        return await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export ads",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = extension,
+            FileTypeChoices = [type],
+            SuggestedStartLocation = documents,
+            ShowOverwritePrompt = true,
+        }).ConfigureAwait(true);
     }
 
     public void SavePreferences(AppPreferences preferences)
