@@ -1,7 +1,8 @@
 import { Show } from "solid-js";
+import { Icon } from "./Icon";
 import { act, notice, say, setNotice } from "./state";
 
-/** The notice at the bottom. An open sheet shows its own copy, since the sheet sits in the top layer above the page. */
+/** The notice at the bottom of the screen: what just happened, with Undo where it can be undone. */
 export function NoticeBar() {
   return (
     <Show when={notice()}>
@@ -24,7 +25,7 @@ export function NoticeBar() {
             )}
           </Show>
           <button type="button" class="icon-button" aria-label="Dismiss" onClick={() => setNotice(undefined)}>
-            ×
+            <Icon name="close" size={18} />
           </button>
         </div>
       )}

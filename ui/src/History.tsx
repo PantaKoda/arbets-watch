@@ -9,10 +9,10 @@ export function History(props: { id: string; state: string; events: AppEvent[] }
   const base = () => `/api/pipeline/candidates/${encodeURIComponent(props.id)}/events`;
 
   return (
-    <section>
-      <h3>History</h3>
+    <section class="detail-section">
+      <h2>History</h2>
       <Show when={props.events.length > 0} fallback={<p class="muted small">Nothing recorded yet.</p>}>
-        <ul class="plain-list">
+        <ul class="timeline events">
           <For each={props.events}>{(event) => <EventRow event={event} base={base()} />}</For>
         </ul>
       </Show>
@@ -38,8 +38,9 @@ function EventRow(props: { event: AppEvent; base: string }) {
     }
   };
 
+  const [confirming, setConfirming] = createSignal(false);
   const remove = async () => {
-    if (!window.confirm(`Remove “${eventLabel(props.event.kind)}” from the history?`)) return;
+    setConfirming(false);
     try {
       await api(`${props.base}/${props.event.id}/remove`, {});
       say("Removed.");
@@ -59,21 +60,32 @@ function EventRow(props: { event: AppEvent; base: string }) {
             <button type="button" class="link-button" onClick={() => setEditing(true)}>
               Edit
             </button>
-            <button type="button" class="link-button" onClick={remove}>
+            <button type="button" class="link-button" onClick={() => setConfirming(true)}>
               Remove
             </button>
           </span>
         </Show>
       </div>
+      <Show when={confirming()}>
+        <div class="confirm-row" role="group" aria-label="Confirm removal">
+          <span class="small">Remove “{eventLabel(props.event.kind)}” from the history?</span>
+          <button type="button" class="button small danger" onClick={remove}>
+            Remove
+          </button>
+          <button type="button" class="button small" onClick={() => setConfirming(false)}>
+            Keep
+          </button>
+        </div>
+      </Show>
       <Show when={!editing() && props.event.note}>{(text) => <p class="pre small">{text()}</p>}</Show>
       <Show when={editing()}>
         <div class="edit">
           <label class="field">
-            <span>Date</span>
+            <span class="field-label">Date</span>
             <input type="date" value={date()} max={todayIso(Date.now())} onInput={(e) => setDate(e.currentTarget.value)} />
           </label>
           <label class="field">
-            <span>Note</span>
+            <span class="field-label">Note</span>
             <textarea rows="2" maxlength={MAX_EVENT_NOTE} value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
           </label>
           <div class="actions">
@@ -133,17 +145,17 @@ function AddEvent(props: { base: string; suggestApplied: boolean }) {
     >
       <div class="edit">
         <label class="field">
-          <span>What happened</span>
+          <span class="field-label">What happened</span>
           <select value={kind()} onChange={(e) => setKind(e.currentTarget.value)}>
             <For each={OWNER_EVENTS}>{(e) => <option value={e.id}>{e.label}</option>}</For>
           </select>
         </label>
         <label class="field">
-          <span>Date</span>
+          <span class="field-label">Date</span>
           <input type="date" value={date()} max={todayIso(Date.now())} onInput={(e) => setDate(e.currentTarget.value)} />
         </label>
         <label class="field">
-          <span>Note{kind() === "not_applying" ? " (why)" : " (optional)"}</span>
+          <span class="field-label">Note{kind() === "not_applying" ? " (why)" : " (optional)"}</span>
           <textarea rows="2" maxlength={MAX_EVENT_NOTE} value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
         </label>
         <div class="actions">

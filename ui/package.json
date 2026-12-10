@@ -11,9 +11,11 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "contrast": "node scripts/contrast.mjs"
   },
   "dependencies": {
+    "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.5",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/solid": "0.1.0-beta.25",

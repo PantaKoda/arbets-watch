@@ -17,13 +17,8 @@ export function poll(): void {
   setTick((t) => t + 1);
 }
 
-export type Sheet = { kind: "ad"; id: string; fromCheck?: boolean } | { kind: "check" } | { kind: "followups" };
-
-export const [sheet, setSheet] = createSignal<Sheet | undefined>();
-
-export function openAd(id: string, fromCheck = false): void {
-  setSheet({ kind: "ad", id, fromCheck });
-}
+/** The clock that ages ("5 min ago") are measured against; the shell moves it on every minute. */
+export const [now, setNow] = createSignal(Date.now());
 
 export interface Notice {
   text: string;

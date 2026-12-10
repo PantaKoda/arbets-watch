@@ -7,8 +7,8 @@ const STOCKHOLM = "Europe/Stockholm";
 
 export const TABS = [
   { id: "review", label: "To review" },
-  { id: "hidden", label: "Hidden" },
-  { id: "progress", label: "In progress" },
+  { id: "hidden", label: "Hidden by rating" },
+  { id: "progress", label: "Papers" },
   { id: "applied", label: "Applied" },
   { id: "rejected", label: "Skipped" },
   { id: "filtered", label: "Filtered out" },
@@ -473,6 +473,134 @@ export function placeSummary(places: Places, regions: readonly { id: string; lab
   ];
   if (names.length === 0) return "Choose places";
   return names.length <= maxNames ? names.join(", ") : `${names.slice(0, maxNames).join(", ")} +${names.length - maxNames}`;
+}
+
+/** A stable text form of a profile, for "has it changed?" and "was this exact profile previewed?". */
+export function profileKey(profile: Profile): string {
+  const sort = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sort);
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((k) => [k, sort((value as Record<string, unknown>)[k])]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(sort(profile));
+}
+
+export type RuleGroupId = "places" | "hours" | "title" | "description" | "employers" | "requirements" | "occupations" | "reposts";
+
+export interface RuleSummary {
+  id: RuleGroupId;
+  label: string;
+  summary: string;
+  /** The group lets every ad through. */
+  off: boolean;
+}
+
+type RegionList = readonly { id: string; label: string; municipalities: { id: string; label: string }[] }[];
+
+/** "Göteborg, Mölndal, all of Hallands län", shortened to a few names and a count. */
+export function placesText(places: Places, regions: RegionList, maxNames = 4): string {
+  if (places.allSweden) return "All of Sweden, and ads without a place";
+  const regionLabels = new Map(regions.map((r) => [r.id, r.label]));
+  const municipalityLabels = new Map(regions.flatMap((r) => r.municipalities.map((m) => [m.id, m.label] as const)));
+  const sv = (a: string, b: string) => a.localeCompare(b, "sv");
+  const names = [
+    ...places.municipalities.map((id) => municipalityLabels.get(id) ?? id).sort(sv),
+    ...places.regions.map((id) => `all of ${regionLabels.get(id) ?? id}`).sort(sv),
+  ];
+  if (names.length === 0) return "None chosen";
+  const shown = names.length <= maxNames ? names : names.slice(0, maxNames - 1);
+  const text = shown.join(", ");
+  const more = names.length - shown.length;
+  return (more > 0 ? `${text} and ${more} more` : text).replace(/^all/, "All");
+}
+
+function words(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function wordRule(rule: { require: string[]; exclude: string[] }): string {
+  const parts: string[] = [];
+  if (rule.require.length > 0) parts.push(`must have one of ${words(rule.require.length, "word", "words")}`);
+  if (rule.exclude.length > 0) parts.push(`must not have ${words(rule.exclude.length, "word", "words")}`);
+  return parts.length === 0 ? "Off" : parts.join("; ").replace(/^m/, "M");
+}
+
+/** One line per rule group, for the Filters overview. */
+export function ruleSummaries(profile: Profile, regions: RegionList): RuleSummary[] {
+  const hours = WORKTIMES.filter((w) => profile.worktime.includes(w.id)).map((w) => w.label);
+  const concepts = CONCEPT_RULE_KEYS.filter((k) => profile[k].mode !== "off").map(
+    (k) => `${conceptRuleName(k)}: ${profile[k].mode === "keepOnly" ? "keep only" : "drop"} ${profile[k].concepts.length}`,
+  );
+  const requirements = [
+    profile.dropIfDrivingLicenceRequired ? "a driving licence" : "",
+    profile.dropIfExperienceRequired ? "experience" : "",
+  ].filter(Boolean);
+  const title = wordRule(profile.title);
+  const description = wordRule(profile.description);
+  return [
+    { id: "places", label: "Places", summary: placesText(profile.places, regions), off: profile.places.allSweden },
+    {
+      id: "hours",
+      label: "Working hours",
+      summary: hours.length === WORKTIMES.length ? "Any" : hours.join(", ").replace(/(?<=, )\w/g, (c) => c.toLowerCase()),
+      off: hours.length === WORKTIMES.length,
+    },
+    { id: "title", label: "Title words", summary: title, off: title === "Off" },
+    { id: "description", label: "Description words", summary: description, off: description === "Off" },
+    {
+      id: "employers",
+      label: "Employers",
+      summary: profile.excludeEmployers.length === 0 ? "Off" : `${words(profile.excludeEmployers.length, "employer", "employers")} left out`,
+      off: profile.excludeEmployers.length === 0,
+    },
+    {
+      id: "requirements",
+      label: "Requirements",
+      summary: requirements.length === 0 ? "Off" : `Drop ads that require ${requirements.join(" or ")}`,
+      off: requirements.length === 0,
+    },
+    { id: "occupations", label: "Occupations and employment", summary: concepts.length === 0 ? "Off" : concepts.join(" · "), off: concepts.length === 0 },
+    {
+      id: "reposts",
+      label: "Reposts",
+      summary: profile.repost.enabled ? `Marked when posted again within ${words(profile.repost.days, "day", "days")}` : "Off",
+      off: !profile.repost.enabled,
+    },
+  ];
+}
+
+const GROUP_FIELDS: Record<RuleGroupId, readonly (keyof Profile)[]> = {
+  places: ["places"],
+  hours: ["worktime"],
+  title: ["title"],
+  description: ["description"],
+  employers: ["excludeEmployers"],
+  requirements: ["dropIfDrivingLicenceRequired", "dropIfExperienceRequired"],
+  occupations: ["occupationFields", "occupationGroups", "employmentTypes", "durations"],
+  reposts: ["repost"],
+};
+
+/** The rule groups a draft changes, compared with the saved rules. */
+export function changedGroups(saved: Profile, draft: Profile): Set<RuleGroupId> {
+  const changed = new Set<RuleGroupId>();
+  for (const [group, fields] of Object.entries(GROUP_FIELDS) as [RuleGroupId, readonly (keyof Profile)[]][]) {
+    const pick = (p: Profile) => profileKey(Object.fromEntries(fields.map((f) => [f, p[f]])) as unknown as Profile);
+    if (pick(saved) !== pick(draft)) changed.add(group);
+  }
+  return changed;
+}
+
+/** A page number from the address: whole numbers from 1, anything else is page 1. */
+export function pageFrom(value: string | string[] | undefined): number {
+  const text = Array.isArray(value) ? value[0] : value;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= 100000 ? n : 1;
 }
 
 // ---- Storage ------------------------------------------------------------------------------------------------------

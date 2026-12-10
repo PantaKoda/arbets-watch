@@ -1,0 +1,66 @@
+// Every screen's address. Paths here are under the base /app; links in the app write the full /app/... address.
+import { createRouter, defineRoutes, type RouterHistory } from "@solidjs/router";
+import {
+  EmployersPage, FilePage, FiltersLayout, FiltersOverview, HoursPage, OccupationsPage, PlacesPage, PreviewPage, RepostsPage, RequirementsPage, RerunPage,
+  WordsPage,
+} from "./Filters";
+import { AdScreen, CheckScreen, LISTS, ListScreen, NoReplyScreen } from "./Lists";
+import { BASE } from "./nav";
+import { ApplicationsPage, HidingPage, PreferencesPage, VersionsPage } from "./Rating";
+import { NotFoundPage, SectionPage, StartPage } from "./Sections";
+import { AppearancePage, DownloadsPage, PcPage, StoragePage } from "./SettingsPages";
+import { Shell } from "./Shell";
+
+export const routes = defineRoutes([
+  { path: "/", component: StartPage },
+  { path: "/review/:id?", component: () => <ListScreen list={LISTS.review} /> },
+  { path: "/papers/:id?", component: () => <ListScreen list={LISTS.papers} /> },
+  { path: "/applied/:id?", component: () => <ListScreen list={LISTS.applied} /> },
+  { path: "/ad/:id", component: AdScreen },
+  { path: "/lists", component: () => <SectionPage id="lists" /> },
+  { path: "/lists/skipped/:id?", component: () => <ListScreen list={LISTS.skipped} /> },
+  { path: "/lists/filtered/:id?", component: () => <ListScreen list={LISTS.filtered} /> },
+  { path: "/lists/hidden/:id?", component: () => <ListScreen list={LISTS.hidden} /> },
+  { path: "/lists/check/:id?", component: CheckScreen },
+  { path: "/lists/no-reply/:id?", component: NoReplyScreen },
+  {
+    path: "/filters",
+    component: FiltersLayout,
+    children: [
+      { path: "/", component: FiltersOverview },
+      { path: "/places", component: PlacesPage },
+      { path: "/hours", component: HoursPage },
+      { path: "/title", component: () => <WordsPage field="title" /> },
+      { path: "/description", component: () => <WordsPage field="description" /> },
+      { path: "/employers", component: EmployersPage },
+      { path: "/requirements", component: RequirementsPage },
+      { path: "/occupations", component: OccupationsPage },
+      { path: "/reposts", component: RepostsPage },
+      { path: "/preview", component: PreviewPage },
+      { path: "/rerun", component: RerunPage },
+      { path: "/file", component: FilePage },
+      { path: "*rest", component: NotFoundPage },
+    ],
+  },
+  { path: "/rating", component: () => <SectionPage id="rating" /> },
+  { path: "/rating/preferences", component: PreferencesPage },
+  { path: "/rating/versions", component: VersionsPage },
+  { path: "/rating/hiding", component: HidingPage },
+  { path: "/settings", component: () => <SectionPage id="settings" /> },
+  { path: "/settings/appearance", component: AppearancePage },
+  { path: "/settings/applications", component: ApplicationsPage },
+  { path: "/settings/storage", component: StoragePage },
+  { path: "/settings/downloads", component: DownloadsPage },
+  { path: "/settings/pc", component: PcPage },
+  { path: "*rest", component: NotFoundPage },
+]);
+
+export function makeRouter(history?: RouterHistory) {
+  return createRouter({ routes, base: BASE, history });
+}
+
+/** The app: the router, with the shell around whichever page the address names. */
+export function App(props: { history?: RouterHistory }) {
+  const Router = makeRouter(props.history);
+  return <Router>{(route) => <Shell>{route.children}</Shell>}</Router>;
+}
