@@ -66,6 +66,12 @@ test('links built in script drop the opener and the referrer too', () => {
   assert.equal(app.match(/\.target = /g).length, 1, 'every external link goes through externalAnchor');
 });
 
+test('the inbox builds its outside links the same way', () => {
+  const inbox = scripts.find((f) => f.name.endsWith('inbox.js')).text;
+  assert.ok(inbox.includes("anchor.rel = 'noopener noreferrer'"));
+  assert.equal(inbox.match(/\.target = /g).length, 1, 'every external link goes through externalAnchor');
+});
+
 test('no key or token handling exists in the frontend', () => {
   for (const { name, text } of all) {
     assert.ok(!/DeepL-Auth-Key|authorization|api[_-]?key/i.test(text), name);

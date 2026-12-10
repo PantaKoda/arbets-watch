@@ -233,3 +233,62 @@ select { padding: 4px 8px; border: 1px solid var(--frame); border-radius: 6px; b
   .row-side { flex-direction: row; justify-content: space-between; align-items: center; width: 100%; }
   .row-actions .mark { opacity: 1; }
 }
+
+/* ---- Inbox page ---------------------------------------------------------------------------------------- */
+.views { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tab-group.scroll { overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.tab-group.scroll::-webkit-scrollbar { display: none; }
+.view { display: flex; flex-direction: column; gap: 12px; }
+.view[hidden] { display: none; }
+.notice.warn, .warn-text { color: var(--warn); border-color: var(--warn); }
+a.chip { color: inherit; text-decoration: none; font-size: 12.5px; }
+
+.card { flex-direction: column; border: 1px solid var(--frame); background: var(--panel); content-visibility: visible; }
+.card + .card { margin-top: 8px; }
+.card .meta .when { margin-left: auto; }
+.card .tag { margin-left: 0; }
+.card-actions { margin-top: 8px; }
+.card-actions .button { padding: 8px 14px; }
+.card.leaving { flex-direction: row; align-items: center; justify-content: space-between; opacity: 0.75; }
+.reason { margin-top: 6px; overflow-wrap: anywhere; }
+.gaps { margin: 4px 0 0; padding-left: 18px; color: var(--warn); }
+.docs { margin-top: 4px; color: var(--dim); overflow-wrap: anywhere; }
+.tag.rating[data-verdict="strong"] { color: var(--ok); border-color: var(--ok); }
+.tag.rating[data-verdict="possible"] { color: var(--accent); border-color: var(--accent); }
+.tag.rating[data-verdict="no"] { color: var(--failed); border-color: var(--failed); }
+
+.rules { display: flex; flex-direction: column; gap: 12px; }
+fieldset { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--frame); border-radius: 10px; min-width: 0; }
+legend { padding: 0 6px; font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.stack { display: flex; flex-direction: column; gap: 4px; }
+.check { display: flex; align-items: flex-start; gap: 8px; }
+.check input { margin-top: 3px; flex: none; }
+textarea, input[type="text"], input[type="number"] { width: 100%; padding: 6px 10px; border: 1px solid var(--frame); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
+input[type="number"] { width: 6.5em; }
+.field.compact { justify-content: flex-start; }
+.field input[type="number"] { flex: none; }
+.concept-rule { padding: 4px 0; }
+.concept-rule > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.concept-rule select { margin: 4px 0; }
+.concepts { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; padding: 4px 0; }
+.problems { margin: 0; padding: 8px 12px 8px 28px; border: 1px solid var(--warn); border-radius: 8px; color: var(--warn); }
+.actions.sticky { position: sticky; bottom: 0; align-items: center; padding: 8px 0; background: var(--surface-b); }
+.preview { padding: 12px; border: 1px solid var(--accent); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+.preview h3 { font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.preview.stale { opacity: 0.5; border-style: dashed; }
+.samples { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.samples p { margin-top: 2px; color: var(--dim); overflow-wrap: anywhere; }
+.retention { display: flex; flex-direction: column; gap: 6px; }
+.retention .field span:first-child { flex: 1; }
+.plain { margin: 0; padding-left: 18px; }
+
+@media (max-width: 560px) {
+  .views { flex-direction: column; align-items: stretch; gap: 6px; }
+  .card .meta .when { margin-left: 0; }
+  .card-actions .button { flex: 1 1 auto; text-align: center; }
+  .view .facts { grid-template-columns: 1fr; }
+  .view .facts dd { margin-bottom: 4px; }
+}
+fieldset .place-button { flex: none; }
+fieldset .chips { align-self: flex-start; }
+.button:disabled, .chip:disabled { opacity: 0.45; cursor: not-allowed; }

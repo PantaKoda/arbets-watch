@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>ArbetsWatch inbox</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/js/theme.js"></script>
+  <script type="module" src="/js/inbox.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand"><span class="diamond" aria-hidden="true"></span><h1>INBOX</h1></div>
+      <div class="status" id="status" data-kind="running" role="status"><span class="dot" aria-hidden="true"></span><span id="status-text">Connecting…</span></div>
+      <div class="top-actions">
+        <a class="chip" href="/" title="Every current ad">All ads</a>
+        <button type="button" class="icon" id="refresh" title="Reload" aria-label="Reload">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="views" aria-label="Inbox sections">
+      <div role="tablist" class="tab-group scroll" id="tabs"></div>
+      <div class="tab-group">
+        <button type="button" id="view-rules-open" aria-selected="false">Rules</button>
+        <button type="button" id="view-storage-open" aria-selected="false">Storage</button>
+      </div>
+    </nav>
+
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <p id="disk-warning" class="notice warn" role="alert" hidden></p>
+
+    <!-- The ads of one tab -->
+    <section id="view-list" class="view list" tabindex="-1">
+      <p id="tab-hint" class="muted small"></p>
+      <p id="empty" class="empty" hidden></p>
+      <ol id="cards" class="rows"></ol>
+      <button type="button" class="button" id="more" hidden>Show more</button>
+    </section>
+
+    <!-- Keep/drop rules -->
+    <section id="view-rules" class="view list" hidden>
+      <form id="rules" class="rules" novalidate>
+        <p class="muted small" id="rules-version"></p>
+
+        <fieldset>
+          <legend>Places and working hours</legend>
+          <button type="button" class="place-button" id="places-open">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.4"/></svg>
+            <span id="place-summary">All of Sweden</span>
+          </button>
+          <div class="chips" role="group" aria-label="Working hours">
+            <button type="button" class="chip" data-worktime="full" aria-pressed="true">Heltid</button>
+            <button type="button" class="chip" data-worktime="part" aria-pressed="true">Deltid</button>
+            <button type="button" class="chip" data-worktime="none" aria-pressed="true">Ej angiven</button>
+          </div>
+        </fieldset>
+
+        <fieldset id="concept-rules">
+          <legend>Occupation and employment</legend>
+          <p class="muted small">Choices come from the ads seen in the last 30 days. Rules that need these details are skipped (and the reason says so) when an ad's details can't be fetched.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Words</legend>
+          <label class="stack"><span>Title must contain one of (one per line)</span><textarea id="title-require" rows="3" spellcheck="false"></textarea></label>
+          <label class="stack"><span>Drop if the title contains</span><textarea id="title-exclude" rows="3" spellcheck="false"></textarea></label>
+          <label class="stack"><span>Description must contain one of</span><textarea id="description-require" rows="3" spellcheck="false"></textarea></label>
+          <label class="stack"><span>Drop if the description contains</span><textarea id="description-exclude" rows="3" spellcheck="false"></textarea></label>
+          <p class="muted small">Matching ignores case and finds words inside longer words: “lärare” also matches “förskollärare”.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Employers and requirements</legend>
+          <label class="stack"><span>Employers to drop: a name (part of it is enough) or an organisation number</span><textarea id="exclude-employers" rows="3" spellcheck="false"></textarea></label>
+          <label class="check"><input type="checkbox" id="drop-licence"><span>Drop ads that require a driving licence</span></label>
+          <label class="check"><input type="checkbox" id="drop-experience"><span>Drop ads that require previous experience</span></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Reposts</legend>
+          <label class="check"><input type="checkbox" id="repost-enabled"><span>Mark an ad as a repost when the same employer posted the same title within</span></label>
+          <label class="field"><span>Days</span><input type="number" id="repost-days" min="1" max="365" inputmode="numeric"></label>
+        </fieldset>
+
+        <ul id="rules-problems" class="problems" hidden></ul>
+
+        <div class="actions sticky">
+          <label class="field compact"><span>Test on the last</span>
+            <select id="preview-days"><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
+          </label>
+          <button type="button" class="button" id="preview">Preview</button>
+          <button type="button" class="button primary" id="save" disabled>Save rules</button>
+        </div>
+        <p class="muted small" id="save-note">Preview first: saving is possible once the preview has run on these exact rules. Saved rules apply to ads arriving from then on.</p>
+      </form>
+
+      <section id="preview-result" class="preview" hidden aria-live="polite"></section>
+
+      <fieldset>
+        <legend>Apply to earlier ads</legend>
+        <p class="muted small">Decides again, with the saved rules, the ads of the chosen period that nobody has acted on yet, and takes in ads of that period that never entered the inbox.</p>
+        <div class="actions">
+          <select id="rerun-days" aria-label="Period"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option></select>
+          <button type="button" class="button" id="rerun">Re-run saved rules</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Rules file</legend>
+        <div class="actions">
+          <button type="button" class="button" id="export-rules">Download rules</button>
+          <label class="button">Load from file<input type="file" id="import-rules" accept="application/json,.json" hidden></label>
+        </div>
+        <p class="muted small">A loaded file fills in the form; nothing changes until you preview and save.</p>
+      </fieldset>
+    </section>
+
+    <!-- Storage -->
+    <section id="view-storage" class="view list" hidden>
+      <fieldset>
+        <legend>Disk</legend>
+        <dl class="facts" id="storage-facts"></dl>
+      </fieldset>
+
+      <fieldset>
+        <legend>Download everything</legend>
+        <p class="muted small">One ZIP with the inbox database, rules, ratings, decisions, the applied log and corrections, with checksums. Ads themselves are public and download again; they are not included.</p>
+        <p id="export-state" class="small"></p>
+        <button type="button" class="button primary" id="export">Download export</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Keep for</legend>
+        <div id="retention" class="retention"></div>
+        <p class="muted small">Pruning runs daily. Rows changed since the last export stay until they are in an export.</p>
+        <button type="button" class="button" id="retention-save">Save periods</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Clear now</legend>
+        <button type="button" class="button" id="clear-plan">Show what would be deleted</button>
+        <div id="clear-preview" hidden>
+          <ul id="clear-lines" class="plain"></ul>
+          <label class="check" id="clear-unexported-row" hidden><input type="checkbox" id="clear-unexported"><span id="clear-unexported-text"></span></label>
+          <button type="button" class="button primary" id="clear-confirm">Delete these</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Logs and ad cache</legend>
+        <button type="button" class="button" id="clear-logs">Clear logs</button>
+        <p class="muted small">Resetting the ad cache deletes the downloaded ads (not the inbox) and restarts the server, which downloads all current ads again. New-ad detection starts over from then.</p>
+        <div class="actions">
+          <input type="text" id="reset-confirm" placeholder="Type reset" aria-label="Type reset to confirm" autocomplete="off" spellcheck="false">
+          <button type="button" class="button" id="reset-cache" disabled>Reset ad cache</button>
+        </div>
+      </fieldset>
+    </section>
+  </main>
+
+  <template id="card-template">
+    <li class="row card">
+      <div class="row-main">
+        <h2 class="title"></h2>
+        <p class="employer"></p>
+        <p class="meta">
+          <span class="place"></span>
+          <span class="worktime"></span>
+          <span class="tag state"></span>
+          <span class="tag rating" hidden></span>
+          <span class="tag warn deadline" hidden></span>
+          <span class="tag warn gone" hidden>No longer published</span>
+        </p>
+        <p class="reason small" hidden></p>
+        <ul class="gaps small" hidden></ul>
+        <p class="docs small" hidden></p>
+        <div class="actions card-actions"></div>
+      </div>
+    </li>
+  </template>
+
+  <dialog id="places" class="panel" aria-labelledby="places-title">
+    <header class="panel-head"><h2 id="places-title">Places</h2><button type="button" class="icon small" data-close aria-label="Close">×</button></header>
+    <input id="place-search" type="search" placeholder="Find a län or kommun" aria-label="Find a län or kommun" autocomplete="off" spellcheck="false">
+    <label class="all-sweden"><input type="checkbox" id="place-all"><span>All of Sweden</span></label>
+    <div id="place-tree" class="place-tree"></div>
+  </dialog>
+
+  <dialog id="details" class="panel wide" aria-labelledby="details-title">
+    <header class="panel-head">
+      <div><h2 id="details-title"></h2><p class="muted small" id="details-subtitle"></p></div>
+      <button type="button" class="icon small" data-close aria-label="Close">×</button>
+    </header>
+    <div id="details-body" class="details-body"></div>
+  </dialog>
+</body>
+</html>

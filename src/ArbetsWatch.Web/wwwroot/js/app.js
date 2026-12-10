@@ -118,6 +118,7 @@ async function refreshStatus() {
 }
 
 function renderStatus() {
+  $('inbox-link').hidden = !status?.pipeline;
   const pill = $('status');
   const label = $('status-text');
   const now = Date.now();
@@ -135,6 +136,9 @@ function renderStatus() {
   } else if (status.phase === 'Updating') {
     kind = 'running';
     message = 'Updating…';
+  } else if (status.lowDisk) {
+    kind = 'warn';
+    message = 'Paused: the server is low on disk';
   } else if (status.needsRestart) {
     kind = 'failed';
     message = 'Update rejected; restart the server';
@@ -569,6 +573,30 @@ function platsbankenLink(href, id) {
   return link;
 }
 
+// Sends an ad from the full list straight to "Prepare papers" in the inbox, whatever the rules said about it.
+function prepareButton(id) {
+  const button = el('button', 'button', 'Prepare papers');
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/pipeline/prepare', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-ArbetsWatch': '1' },
+        body: JSON.stringify({ id }),
+      });
+      const body = await response.json().catch(() => null);
+      button.textContent = response.ok
+        ? (body?.result === 'unchanged' ? 'Already in the inbox' : 'Sent to the inbox')
+        : (body?.error ?? 'Could not send it');
+    } catch {
+      button.textContent = 'The server could not be reached';
+    }
+  });
+  return button;
+}
+
 function section(title) {
   const part = el('section');
   part.append(el('h3', null, title));
@@ -594,6 +622,7 @@ function renderDetails(d, ad) {
   if (mail) actions.append(externalAnchor(mail, `E-mail ${d.application.email}`, 'button'));
   const page = adLink(d.platsbankenPage) ?? adLink(ad?.url);
   if (page) actions.append(platsbankenLink(page, d.id));
+  if (status?.pipeline) actions.append(prepareButton(d.id));
   apply.append(actions);
   if (applyHref) apply.append(el('p', 'muted small', applyHref));
   for (const note of [d.application.information, d.application.other]) {
