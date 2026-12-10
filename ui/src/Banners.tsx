@@ -1,6 +1,7 @@
 // Notes from the status that ask for something, each shown only on the pages where it is useful.
 import { Errored, Loading, Show } from "solid-js";
 import { Callout } from "./Page";
+import { helpHref } from "./Help";
 import { bytesText } from "./logic";
 import { to } from "./nav";
 import { useStatus } from "./Shell";
@@ -32,12 +33,17 @@ export function Banners(props: { show: readonly BannerKind[] }) {
               tone="warn"
               title="No filters saved yet"
               action={
-                <a class="button small primary" href={to("/filters/places")}>
-                  Set up filters
-                </a>
+                <>
+                  <a class="button small primary" href={to("/filters/places")}>
+                    Set up filters
+                  </a>
+                  <a class="button small quiet" href={helpHref("filters")}>
+                    How filters work
+                  </a>
+                </>
               }
             >
-              Nothing enters the pipeline until filters are saved. Choose places, preview and save; ads arriving after that show up in To review.
+              No ads come in until filters are saved. Choose places, preview and save; ads arriving after that show up in To review.
             </Callout>
           </Show>
           <Show when={has("followups") && status().followUps > 0}>

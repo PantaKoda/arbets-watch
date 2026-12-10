@@ -84,6 +84,9 @@ test("a rule page edits the draft; the unsaved bar leads to a preview of exactly
   expect(hours.textContent).toContain("Full time");
   expect(hours.textContent).toContain("Changed");
   expect(document.body.textContent).toContain("No filters saved yet");
+  // Both the page and the first-run notice lead to the guide's filters section.
+  const guide = [...document.querySelectorAll('a[href="/app/help#filters"]')].map((a) => (a.closest(".callout") ? "notice" : "page"));
+  expect(guide.sort()).toEqual(["notice", "page"]);
 
   document.querySelector<HTMLAnchorElement>(".unsaved-bar a.button.primary")!.click();
   await until(() => expect(history.get()).toBe("/app/filters/preview"));

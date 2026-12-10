@@ -92,6 +92,7 @@ export const NAV: readonly NavEntry[] = [
       { label: "The PC", href: to("/settings/pc"), hint: "When the PC's scripts were last seen." },
     ],
   },
+  { label: "Help", href: to("/help"), hint: "How the site works, and how the filters decide." },
 ];
 
 /** Whether a menu link is the current page: the same address, or an ad opened from its list. */

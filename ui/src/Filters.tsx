@@ -17,6 +17,7 @@ import {
   toggleWorktime, whenText, type RuleGroupId,
 } from "./logic";
 import { to } from "./nav";
+import { helpHref } from "./Help";
 import { Callout, EmptyState, Facts, Load, PageHeader, Section } from "./Page";
 import { RulesContext, draftSaved, preview, previewDays, setPreview, setPreviewDays, useRules, type Rules } from "./rules";
 import { failed, formVersion, now, reloadForms, say } from "./state";
@@ -85,7 +86,7 @@ function UnsavedBar() {
 
 function versionLine(rules: Rules): string {
   const answer = rules.loaded().answer;
-  return answer.version === 0 ? "Not saved yet: nothing enters the pipeline until filters are saved." : `Saved as version ${answer.version}, ${whenText(answer.savedUtc, now())}.`;
+  return answer.version === 0 ? "Not saved yet: no ads come in until filters are saved." : `Saved as version ${answer.version}, ${whenText(answer.savedUtc, now())}.`;
 }
 
 export function FiltersOverview() {
@@ -96,7 +97,16 @@ export function FiltersOverview() {
 
   return (
     <>
-      <PageHeader title="Filters" lead="These rules decide which new ads reach To review. Open a group to change it; then preview the changes on recent ads and save." />
+      <PageHeader
+        title="Filters"
+        lead="These rules decide which new ads reach To review. Open a group to change it; then preview the changes on recent ads and save."
+        actions={
+          <a class="button small quiet" href={helpHref("filters")}>
+            <Icon name="help" size={16} />
+            How filters work
+          </a>
+        }
+      />
       <Banners show={["rules"]} />
       <p class="muted small">{versionLine(rules)}</p>
       <ul class="rule-list" aria-label="Rule groups">
@@ -195,7 +205,7 @@ export function PlacesPage() {
   const places = () => rules.current().places;
   const set = (update: (places: Places) => Places) => rules.edit((p) => ({ ...p, places: update(p.places) }));
   return (
-    <GroupPage id="places" title="Places" lead="Ads in the län and municipalities you choose. A whole län also takes ads that name only the län.">
+    <GroupPage id="places" title="Places" lead="Ads in the places you choose; several places mean any of them. A whole län also takes ads that only name the län, for example Göteborg, Mölndal and all of Hallands län.">
       <Section class="places-summary">
         <p class="eyebrow">Chosen</p>
         <p class="summary-text">{placesText(places(), rules.loaded().regions, 12)}</p>
@@ -351,7 +361,7 @@ export function HoursPage() {
   const rules = useRules();
   const hints: Record<string, string> = { full: "Heltid", part: "Deltid", none: "Ads that don't say" };
   return (
-    <GroupPage id="hours" title="Working hours" lead="Keep ads with these hours. At least one stays chosen.">
+    <GroupPage id="hours" title="Working hours" lead="Keep ads with these hours. Example: Full time and Not given leaves out part-time jobs but keeps ads that don't say.">
       <div class="option-grid" role="group" aria-label="Working hours">
         <For each={WORKTIMES}>
           {(w) => (
@@ -409,8 +419,8 @@ export function WordsPage(props: { field: "title" | "description" }) {
       title={title() ? "Title words" : "Description words"}
       lead={
         title()
-          ? "Words or phrases in the ad's title. Matching ignores case."
-          : "Words or phrases in the ad's text. The text is fetched for ads that pass the other rules, so these are checked last."
+          ? "An ad is kept if its title has one of the first list and none of the second. Words match inside longer words and ignore capitals: “lärare” also matches Förskollärare."
+          : "The same, for the ad's full text, checked once its details arrive. Example: must contain “python” keeps only ads that mention Python."
       }
     >
       <Section>
@@ -434,7 +444,7 @@ export function WordsPage(props: { field: "title" | "description" }) {
 export function EmployersPage() {
   const rules = useRules();
   return (
-    <GroupPage id="employers" title="Employers" lead="Leave out ads from these employers.">
+    <GroupPage id="employers" title="Employers" lead="Leave out ads from these employers. A name matches anywhere in the employer's name: “bemanning” leaves out every employer with that in its name.">
       <Section>
         <LinesField
           label="Employers to leave out"
@@ -450,7 +460,7 @@ export function EmployersPage() {
 export function RequirementsPage() {
   const rules = useRules();
   return (
-    <GroupPage id="requirements" title="Requirements" lead="Drop ads that ask for something you don't have. Read from the ad's details.">
+    <GroupPage id="requirements" title="Requirements" lead="Drop ads that say they require something you don't have. An ad that doesn't mention it is kept.">
       <Section>
         <label class="switch-row">
           <input
@@ -488,7 +498,7 @@ export function RequirementsPage() {
 export function RepostsPage() {
   const rules = useRules();
   return (
-    <GroupPage id="reposts" title="Reposts" lead="An employer posting the same title again is marked as a repost and kept out of To review.">
+    <GroupPage id="reposts" title="Reposts" lead="An employer posting the same title again within the days below is marked as a repost and kept out of To review, so a job posted twice shows up once.">
       <Section>
         <label class="switch-row">
           <input
@@ -534,7 +544,7 @@ export function OccupationsPage() {
     <GroupPage
       id="occupations"
       title="Occupations and employment"
-      lead="Keep only, or drop, ads in chosen occupation fields and groups, kinds of employment and durations. The choices are those seen in the last 30 days."
+      lead="Keep only, or drop, ads by occupation field and group, kind of employment and duration, for example keep only Data/IT. “Keep only these” also drops ads that don't say. The choices are those seen in the last 30 days."
     >
       <Load rows={4}>
         <For each={CONCEPT_RULE_KEYS}>

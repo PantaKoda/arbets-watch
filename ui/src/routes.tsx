@@ -4,6 +4,7 @@ import {
   EmployersPage, FilePage, FiltersLayout, FiltersOverview, HoursPage, OccupationsPage, PlacesPage, PreviewPage, RepostsPage, RequirementsPage, RerunPage,
   WordsPage,
 } from "./Filters";
+import { HelpPage } from "./Help";
 import { AdScreen, CheckScreen, LISTS, ListScreen, NoReplyScreen } from "./Lists";
 import { BASE } from "./nav";
 import { ApplicationsPage, HidingPage, PreferencesPage, VersionsPage } from "./Rating";
@@ -52,6 +53,7 @@ export const routes = defineRoutes([
   { path: "/settings/storage", component: StoragePage },
   { path: "/settings/downloads", component: DownloadsPage },
   { path: "/settings/pc", component: PcPage },
+  { path: "/help", component: HelpPage },
   { path: "*rest", component: NotFoundPage },
 ]);
 

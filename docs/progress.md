@@ -372,6 +372,7 @@ git diff origin/main -- src/ArbetsWatch.Desktop → empty
 
 - In the built-in browser (Chromium) against a copy of the trial ad cache on a fresh schema: first run with no rules (empty Review and the "no filters" banner) → Places (search, Göteborg + Mölndal + all of Halland) → Preview → Save → Re-run → 3,354 ads in Review → an ad opened from a pasted address → Prepare papers and Undo → Skip with a reason → I applied, with the event in its history. At 375 × 812 in Daylight, Ember and Sand; at 1280 × 800 in Daylight, Harbour, Night and Forest (dropdown menu, list beside the ad, theme menu, the saved theme applied on reload). Pager, Back and Forward, and every page in the menu rendered with no console errors.
 - Not verified: a screen reader, Firefox and Safari, a real phone, and Forward/Back across a page reload on the trial server (it needs a restart to get the fallback).
+- Then a "How it works" page at `/app/help` (menu, footer, and links from the Filters overview and the first-run notice), and one or two sentences with an example at the top of each filter page. A new rule test pins what the guide says about ads with missing information. UI tests 45 passed, Web rule tests 32 passed; looked at in the browser at 375 × 812 (Meadow) and 1280 × 800 (Plum), with anchors working from links and pasted addresses. Adding Help made the menu row 29 px too wide at 960 px, so the status chip shows only its dot from 960 to 1152 px.
 
 ## Next step
 

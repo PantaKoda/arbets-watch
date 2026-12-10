@@ -609,7 +609,8 @@ strong {
   box-shadow: none;
 }
 
-@media (max-width: 26rem) {
+/* Very narrow phones, and the narrowest widths with the full menu row: the dot alone (the popover has the details). */
+@media (max-width: 26rem), (min-width: 60rem) and (max-width: 72rem) {
   .status-chip-text {
     display: none;
   }
@@ -2479,6 +2480,112 @@ input.switch:checked::after {
 .notice.error {
   background: var(--danger);
   color: var(--on-danger);
+}
+
+/* ---- How it works ---------------------------------------------------------------------------------------------- */
+
+html {
+  /* Anchored sections land below the sticky top bar. */
+  scroll-padding-top: calc(var(--header-height) + var(--space-4));
+}
+
+.help-contents {
+  margin-bottom: var(--space-5);
+}
+
+.help-contents ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.help-contents a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.help-contents a:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-sunken);
+}
+
+.help-section p {
+  max-width: 72ch;
+}
+
+.anchor-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.anchor-link:hover {
+  text-decoration: underline;
+}
+
+.help-steps,
+.help-list {
+  margin: 0;
+  padding-inline-start: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 72ch;
+}
+
+.help-groups {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+
+@media (min-width: 48rem) {
+  .help-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.help-groups li {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.help-groups p {
+  margin: var(--space-1) 0 0;
+}
+
+.help-group-name {
+  font-weight: 650;
+}
+
+.help-note {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.help-note svg {
+  flex: none;
+  margin-top: 0.125rem;
+  color: var(--accent-ink);
 }
 
 /* ---- Motion ---------------------------------------------------------------------------------------------------- */

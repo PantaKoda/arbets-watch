@@ -158,6 +158,10 @@ same groups as expandable sections. The current page is marked. `ui/src/nav.ts` 
   and employment, Reposts, Preview and save, Re-run on earlier ads, Import or export
 - **Rating**: Preferences, Earlier versions, Hiding
 - **Settings**: Appearance, Applications, Storage, Downloads, The PC
+- **Help** `/app/help`: "How it works", a short guide in plain words, mostly about the filters. Each section has an
+  anchor (`/app/help#filters`, `#combine`, `#missing`, `#change`, ...); the Filters overview and the first-run "No
+  filters saved yet" notice link to `#filters`, and the footer links to the page. Its statements about ads with
+  missing information are pinned by `RuleEngineTests.Ads_with_missing_information_are_treated_as_the_help_page_says`.
 
 **Filters.** The overview lists each rule group with a one-line summary ("Places: Göteborg, Mölndal, all of Hallands
 län", "Off"). Each group has its own page; all of them edit one draft, kept for the browser tab in `sessionStorage`

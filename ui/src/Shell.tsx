@@ -79,6 +79,7 @@ export function Shell(props: { children?: JSX.Element }) {
           </span>
           <StatusLine />
           <nav aria-label="Footer" class="footer-links">
+            <a href={to("/help")}>How it works</a>
             <a href={to("/settings/appearance")}>Appearance</a>
             <a href={to("/settings/pc")}>The PC</a>
             <a href={to("/settings/downloads")}>Downloads</a>
