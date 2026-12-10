@@ -156,8 +156,8 @@
           <!-- Search: titles and descriptions of the ads that pass the filters above. -->
           <TextBox Name="AdSearch" DockPanel.Dock="Top" Classes="search adsearch" Margin="12,0,12,8" IsVisible="{Binding !IsSavedView}"
                    Text="{Binding AdSearchText}" MaxLength="200"
-                   PlaceholderText="Search titles and descriptions (Ctrl+F)"
-                   ToolTip.Tip="Every word must appear; use &quot;quotes&quot; for a phrase. Your places and worktime still apply."
+                   PlaceholderText="Search titles and descriptions, or an ad ID (Ctrl+F)"
+                   ToolTip.Tip="Every word must appear; use &quot;quotes&quot; for a phrase. Your places and worktime still apply. An ad ID (the number at the end of a Platsbanken link) or a pasted Platsbanken link finds that ad wherever it is."
                    AutomationProperties.Name="Search ads">
             <TextBox.InnerLeftContent>
               <PathIcon Data="{StaticResource IconSearch}" Width="12" Height="12" Margin="8,0,0,0"
@@ -244,7 +244,7 @@
 
             <StackPanel IsVisible="{Binding ShowNoSearchMatches}" Margin="20" Spacing="10" VerticalAlignment="Center">
               <TextBlock Classes="heading" Text="{Binding NoSearchMatchesText}" TextWrapping="Wrap" />
-              <TextBlock TextWrapping="Wrap" Text="The search looks in the titles and descriptions of the ads in your places and worktime. Try fewer or shorter words, or widen the filters." />
+              <TextBlock TextWrapping="Wrap" Text="{Binding NoSearchMatchesHint}" />
               <TextBlock Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding DescriptionsPending}"
                          Text="Descriptions of the saved ads arrive with the next full download, so only titles are searched for now." />
               <Button Content="Clear search" Command="{Binding ClearSearchCommand}" HorizontalAlignment="Left" />

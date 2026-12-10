@@ -27,7 +27,7 @@ public sealed class SearchTests
     public void Composed_and_decomposed_letters_match()
     {
         var decomposed = "Södertälje"; // "Södertälje" typed with combining marks
-        Assert.True(TextSearch.Parse("Södertälje").Matches(TextSearch.Body(decomposed, null)));
+        Assert.True(TextSearch.Parse("Södertälje").Matches("1", TextSearch.Body(decomposed, null)));
     }
 
     [Fact]
@@ -48,13 +48,18 @@ public sealed class SearchTests
             TextSearch.Body("Lagerarbetare", null),
             TextSearch.Body("Översättare", "100 % distans"),
         ];
-        string[] queries = ["", "utvecklare", "c# java", "java python", "\"hela dagen\"", "hela fredag", "ÖVERS", "100 %", "lager"];
+        string[] queries =
+        [
+            "", "utvecklare", "c# java", "java python", "\"hela dagen\"", "hela fredag", "ÖVERS", "100 %", "lager",
+            "31000001", "https://arbetsformedlingen.se/platsbanken/annonser/31000002", "99999999",
+        ];
+        string Id(int i) => (31000000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         using (var create = connection.CreateCommand())
         {
-            create.CommandText = "CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT NOT NULL)";
+            create.CommandText = "CREATE TABLE t (id TEXT PRIMARY KEY, body TEXT NOT NULL)";
             create.ExecuteNonQuery();
         }
 
@@ -62,7 +67,7 @@ public sealed class SearchTests
         {
             using var insert = connection.CreateCommand();
             insert.CommandText = "INSERT INTO t VALUES ($id, $body)";
-            insert.Parameters.AddWithValue("$id", i);
+            insert.Parameters.AddWithValue("$id", Id(i));
             insert.Parameters.AddWithValue("$body", bodies[i]);
             insert.ExecuteNonQuery();
         }
@@ -71,19 +76,57 @@ public sealed class SearchTests
         {
             var search = TextSearch.Parse(query);
             using var select = connection.CreateCommand();
-            select.CommandText = $"SELECT id FROM t WHERE {search.Where(select, "t.body")} ORDER BY id";
-            var sql = new List<long>();
+            select.CommandText = $"SELECT id FROM t WHERE {search.Where(select, "t.body", "t.id")} ORDER BY id";
+            var sql = new List<string>();
             using (var reader = select.ExecuteReader())
             {
                 while (reader.Read())
                 {
-                    sql.Add(reader.GetInt64(0));
+                    sql.Add(reader.GetString(0));
                 }
             }
 
-            var memory = Enumerable.Range(0, bodies.Length).Where(i => search.Matches(bodies[i])).Select(i => (long)i);
+            var memory = Enumerable.Range(0, bodies.Length).Where(i => search.Matches(Id(i), bodies[i])).Select(Id);
             Assert.Equal(memory, sql);
         }
+    }
+
+    [Theory]
+    [InlineData("31835136", "31835136")]
+    [InlineData("  31835136  ", "31835136")]
+    [InlineData("https://arbetsformedlingen.se/platsbanken/annonser/31835136", "31835136")]
+    [InlineData("arbetsformedlingen.se/platsbanken/annonser/31835136/", "31835136")]
+    [InlineData("HTTPS://www.Arbetsformedlingen.se/Platsbanken/Annonser/31835136?utm=x#top", "31835136")]
+    [InlineData("123456", "123456")]
+    [InlineData("12345", null)] // short numbers ("1177", "30000") stay text
+    [InlineData("0701234567", null)] // a phone number, not an ad
+    [InlineData("31835136 31835137", null)]
+    [InlineData("ad 31835136", null)]
+    [InlineData("https://example.com/platsbanken/annonser/31835136", null)]
+    [InlineData("https://arbetsformedlingen.se/platsbanken/annonser/31835136/../x", null)]
+    public void Ad_ids_and_platsbanken_links_look_up_one_ad(string input, string? expected)
+    {
+        var search = TextSearch.Parse(input);
+        Assert.Equal(expected, search.AdId);
+        Assert.False(search.IsEmpty);
+        Assert.Equal(expected is null, search.Terms.Count > 0);
+    }
+
+    [Fact]
+    public async Task Ad_id_search_finds_the_ad_whatever_the_filters_but_only_while_current()
+    {
+        var malmoOnly = new AdFilter { MunicipalityIds = new HashSet<string> { Malmo }, Worktime = WorktimeSet.PartTime };
+        using var temp = new TempStore();
+        await temp.BaselineAsync(
+            Fixtures.Ad("31000001", headline: "Utvecklare"),
+            Fixtures.Ad("31000002", headline: "Ad 31000001 är en annan annons", countryId: "other", regionId: null, municipalityId: null),
+            Fixtures.Ad("31000003", lastPublication: T0.AddDays(-1)));
+
+        Assert.Equal(["31000001"], await Ids(temp, malmoOnly, "31000001"));
+        Assert.Equal(["31000002"], await Ids(temp, malmoOnly, "https://arbetsformedlingen.se/platsbanken/annonser/31000002"));
+        Assert.Empty(await Ids(temp, AdFilter.Default, "31000003")); // expired
+        Assert.Empty(await Ids(temp, AdFilter.Default, "31999999"));
+        Assert.Empty(await Ids(temp, malmoOnly, "utvecklare")); // text search still respects the filters
     }
 
     [Fact]

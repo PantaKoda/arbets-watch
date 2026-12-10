@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Search by ad ID: type an ad's ID (the number at the end of its Platsbanken link) or paste the whole link into the search box to find that exact ad, even outside your places and worktime. The footer says "by ID, all places" while you do. Ordinary word searches still stay within your filters.
+
 ## [0.1.7] - 2026-12-10
 
 - Export: **Export** at the top right saves the newest 100 ads of the current list as JSON or CSV, ready to hand to an AI assistant (or open in a spreadsheet). Your places, worktime and search apply; on the Saved tab it exports your saved ads. By default each ad's full description, requirements, salary and application deadline are fetched from Arbetsförmedlingen and included (a few seconds for 100 ads); untick **Include descriptions and requirements** for a quick summary-only file. Contact persons are never included, and exporting doesn't mark ads as read.
