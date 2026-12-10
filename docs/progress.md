@@ -244,7 +244,7 @@ dotnet test → 272 passed (8 new in ReadingBookmarkTests: exact match, missing 
 - Live on copies of the real database in a separate data folder: bookmarked a visible row (chip and filled icon, "Go to bookmark" appeared); with the bookmark on ad 600 of the filtered list, Go to bookmark brought that row to the top of the list, selected (`docs/images/bookmark.png`); after deleting that ad from the copy and going to the bookmark from the Saved tab, the app switched to All ads and landed on the next ad, marked "You stopped near here".
 - Not verified live: Ctrl+B and Ctrl+G (synthetic keys can't reach a background test window), and the hover-only visibility of the row button (checked through UI Automation only).
 
-## Export for LLM analysis (branch feat/export-for-llm, not released)
+## Export for LLM analysis (0.1.7)
 
 Requested by the user on 2026-12-10: export the latest 100 ads as JSON or CSV with the chosen filters applied, to feed them to an LLM.
 
