@@ -13,7 +13,8 @@ public sealed partial class PipelineStore
         "field_id, field_label, employment_type_id, employment_type_label, duration_id, duration_label, driving_licence, experience, " +
         "description, requirements::text, text_dropped_utc, details_status, details_attempts, state, state_utc, lease_until_utc, undo_state, " +
         "decision, decision_rule, decision_reason, decision_version, duplicate_of, corrected_utc, rating, rating_reason, rating_gaps::text, rated_utc, " +
-        "doc_status, doc_folder, doc_note, doc_utc, applied_utc, unpublished_utc, seq, acted_utc";
+        "doc_status, doc_folder, doc_note, doc_utc, applied_utc, unpublished_utc, seq, acted_utc, " +
+        "score, rating_model, preference_version, how_to_apply::text, redo_note, check_label";
 
     /// <summary>Retry delays for a details fetch that failed or found nothing yet (JobSearch can lag the stream a little).</summary>
     private static readonly TimeSpan[] DetailsBackoff =
@@ -48,6 +49,7 @@ public sealed partial class PipelineStore
                 Execute(connection, transaction,
                     "UPDATE candidate SET decision = 'manual', decision_rule = 'manual', decision_reason = 'Added by you from the full ad list.', acted_utc = @now WHERE ad_id = @id",
                     ("@id", ad.Id), ("@now", now));
+                RecordDecision(connection, transaction, ad.Id, "prepare", "none", States.Approved, null, null, now, NextSeq(connection, transaction));
                 return ActionResult.Done;
             }
 
@@ -111,7 +113,7 @@ public sealed partial class PipelineStore
                         occupation_id = @oid, occupation_label = @olabel, group_id = @gid, group_label = @glabel, field_id = @fid, field_label = @flabel,
                         employment_type_id = @eid, employment_type_label = @elabel, duration_id = @did, duration_label = @dlabel,
                         driving_licence = @licence, experience = @experience, description = @description, requirements = @requirements,
-                        details_status = 'ok', details_next_utc = NULL, seq = @seq
+                        how_to_apply = @how, details_status = 'ok', details_next_utc = NULL, seq = @seq
                     WHERE ad_id = @id
                     """,
                     ("@id", id), ("@seq", seq), ("@headline", facts.Headline), ("@employer", facts.Employer), ("@org", facts.OrgNumber),
@@ -120,7 +122,8 @@ public sealed partial class PipelineStore
                     ("@flabel", facts.OccupationField?.Label), ("@eid", facts.EmploymentType?.Id), ("@elabel", facts.EmploymentType?.Label),
                     ("@did", facts.Duration?.Id), ("@dlabel", facts.Duration?.Label), ("@licence", (facts.DrivingLicenceRequired)),
                     ("@experience", (facts.ExperienceRequired)), ("@description", facts.Description),
-                    ("@requirements", Json(facts.Requirements.Count == 0 ? null : JsonSerializer.Serialize(facts.Requirements, StoredJson))));
+                    ("@requirements", Json(facts.Requirements.Count == 0 ? null : JsonSerializer.Serialize(facts.Requirements, StoredJson))),
+                    ("@how", Json(facts.HowToApply is null ? null : JsonSerializer.Serialize(facts.HowToApply, StoredJson))));
             }
 
             var candidate = ReadCandidate(connection, transaction, id)!;
@@ -298,24 +301,52 @@ public sealed partial class PipelineStore
         ReadAsync((connection, transaction) => ReadCandidate(connection, transaction, id), ct);
 
     /// <summary>
-    /// One tab's ads. To review: strongest rating first, then the nearest deadline, then the newest. Other tabs: most
-    /// recently changed first.
+    /// One tab's ads. To review: strongest rating first (a "no" last), then the highest score, then the nearest deadline,
+    /// then the newest; the ads the hiding setting leaves out are in the "hidden" tab instead. Other tabs: most recently
+    /// changed first.
     /// </summary>
     public Task<IReadOnlyList<Candidate>> ListTabAsync(string tab, int limit, int offset, CancellationToken ct = default) =>
         ReadAsync<IReadOnlyList<Candidate>>((connection, transaction) =>
         {
+            var hidden = HiddenSql(ReadSettings(connection, transaction).Hide);
             var states = States.Tabs[tab];
-            var order = tab is "review" or "progress"
+            var filter = tab switch
+            {
+                "review" => $"state = ANY(@states) AND NOT {hidden}",
+                "hidden" => hidden,
+                _ => "state = ANY(@states)",
+            };
+            var order = tab is "review" or "progress" or "hidden"
                 ? """
-                  CASE rating WHEN 'strong' THEN 0 WHEN 'possible' THEN 1 WHEN 'no' THEN 3 ELSE 2 END,
+                  CASE rating WHEN 'strong' THEN 0 WHEN 'possible' THEN 1 WHEN 'no' THEN 3 ELSE 2 END, score DESC NULLS LAST,
                   CASE WHEN unpublished_utc IS NULL THEN 0 ELSE 1 END,
                   COALESCE(deadline_utc, last_publication_utc) NULLS LAST, published_utc DESC NULLS LAST, ad_id DESC
                   """
                 : "state_utc DESC, ad_id DESC";
             using var command = Command(connection, transaction,
-                $"SELECT {CandidateColumns} FROM candidate WHERE state = ANY(@states) ORDER BY {order} LIMIT @limit OFFSET @offset",
+                $"SELECT {CandidateColumns} FROM candidate WHERE {filter} ORDER BY {order} LIMIT @limit OFFSET @offset",
                 ("@states", states), ("@limit", limit), ("@offset", offset));
             return ReadCandidates(command);
+        }, ct);
+
+    /// <summary>How many ads each tab shows, with the hiding setting applied.</summary>
+    public Task<IReadOnlyDictionary<string, int>> CountTabsAsync(CancellationToken ct = default) =>
+        ReadAsync<IReadOnlyDictionary<string, int>>((connection, transaction) =>
+        {
+            var hidden = HiddenSql(ReadSettings(connection, transaction).Hide);
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var (tab, states) in States.Tabs)
+            {
+                var filter = tab switch
+                {
+                    "review" => $"state = ANY(@states) AND NOT {hidden}",
+                    "hidden" => hidden,
+                    _ => "state = ANY(@states)",
+                };
+                counts[tab] = (int)Count(connection, transaction, $"SELECT COUNT(*) FROM candidate WHERE {filter}", ("@states", states));
+            }
+
+            return counts;
         }, ct);
 
     public Task<IReadOnlyDictionary<string, int>> CountStatesAsync(CancellationToken ct = default) =>
@@ -363,18 +394,30 @@ public sealed partial class PipelineStore
 
     // ---- User actions -----------------------------------------------------------------------------------
 
-    /// <summary>prepare, skip, undo, applied, keep ("should have been kept") or retry (documents failed).</summary>
+    /// <summary>
+    /// prepare, skip, undo, applied, keep ("should have been kept"), retry (documents failed), redo (ready papers back to be
+    /// done again, with a note), reasons (skip tags on an ad already skipped) or check (a label on a hidden ad). Every one
+    /// that changes something is logged in <c>decision</c>.
+    /// </summary>
     public Task<ActionResult> ActAsync(string id, string action, int profileVersion, DateTimeOffset now, CancellationToken ct = default) =>
-        WriteAsync((connection, transaction) => Act(connection, transaction, id, action, now, profileVersion), ct);
+        ActAsync(id, action, ActionOptions.None, profileVersion, now, ct);
 
-    private static ActionResult Act(NpgsqlConnection connection, NpgsqlTransaction transaction, string id, string action, DateTimeOffset now, int profileVersion = 0)
+    public Task<ActionResult> ActAsync(string id, string action, ActionOptions options, int profileVersion, DateTimeOffset now, CancellationToken ct = default) =>
+        WriteAsync((connection, transaction) => Act(connection, transaction, id, action, now, profileVersion, options), ct);
+
+    private static ActionResult Act(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string id, string action, DateTimeOffset now, int profileVersion = 0, ActionOptions? options = null)
     {
+        options ??= ActionOptions.None;
         if (ReadCandidate(connection, transaction, id) is not { } c)
         {
             return ActionResult.NotFound;
         }
 
         var seq = NextSeq(connection, transaction);
+        void Log(string to, IReadOnlyList<string>? reasons = null, string? note = null) =>
+            RecordDecision(connection, transaction, id, action, c.State, to, reasons, note, now, seq);
+
         switch (action)
         {
             case "prepare":
@@ -388,7 +431,8 @@ public sealed partial class PipelineStore
                     return ActionResult.NotAllowed;
                 }
 
-                Move(connection, transaction, id, States.Approved, c.State, now, seq, "doc_status = NULL, doc_note = NULL");
+                Move(connection, transaction, id, States.Approved, c.State, now, seq, "doc_status = NULL, doc_note = NULL, redo_note = NULL");
+                Log(States.Approved);
                 return ActionResult.Done;
 
             case "skip":
@@ -403,7 +447,22 @@ public sealed partial class PipelineStore
                 }
 
                 Move(connection, transaction, id, States.Skipped, c.State, now, seq);
+                Log(States.Skipped, options.Reasons, options.Note);
                 return ActionResult.Done;
+
+            case "reasons":
+                // Tags added after a one-tap skip: they belong to that skip.
+                if (c.State != States.Skipped)
+                {
+                    return ActionResult.NotAllowed;
+                }
+
+                return Execute(connection, transaction, """
+                    UPDATE decision SET reasons = @reasons, note = @note, seq = @seq
+                    WHERE id = (SELECT id FROM decision WHERE ad_id = @id AND action = 'skip' ORDER BY decided_utc DESC, id DESC LIMIT 1)
+                    """, ("@id", id), ("@reasons", Json(JsonSerializer.Serialize(options.Reasons, StoredJson))), ("@note", options.Note), ("@seq", seq)) == 1
+                    ? ActionResult.Done
+                    : ActionResult.NotAllowed;
 
             case "applied":
                 if (c.State == States.Applied)
@@ -424,6 +483,10 @@ public sealed partial class PipelineStore
                     """,
                     ("@id", id), ("@now", (now)), ("@headline", c.Headline), ("@employer", c.Employer), ("@url", c.Url),
                     ("@folder", c.DocFolder), ("@rating", c.Rating), ("@seq", seq));
+
+                // The history's "applied" entry, dated today; the owner can change the date. Undo removes it (same seq).
+                InsertOwnerEvent(connection, transaction, id, AppEvents.Applied, LocalDate(now), null, now, seq);
+                Log(States.Applied);
                 return ActionResult.Done;
 
             case "keep":
@@ -439,6 +502,7 @@ public sealed partial class PipelineStore
                     ("@id", id), ("@now", (now)), ("@rule", c.DecisionRule), ("@reason", c.DecisionReason), ("@headline", c.Headline),
                     ("@employer", c.Employer), ("@version", c.DecisionVersion ?? profileVersion), ("@seq", seq));
                 Move(connection, transaction, id, States.New, c.State, now, seq, "corrected_utc = @now");
+                Log(States.New);
                 return ActionResult.Done;
 
             case "retry":
@@ -448,6 +512,37 @@ public sealed partial class PipelineStore
                 }
 
                 Execute(connection, transaction, "UPDATE candidate SET doc_status = NULL, seq = @seq WHERE ad_id = @id", ("@id", id), ("@seq", seq));
+                Log(States.Approved);
+                return ActionResult.Done;
+
+            case "redo":
+                if (c.State != States.Ready || options.Note is null)
+                {
+                    return ActionResult.NotAllowed;
+                }
+
+                Execute(connection, transaction, """
+                    UPDATE candidate SET state = 'approved', state_utc = @now, undo_state = 'ready', doc_status = NULL, redo_note = @note, seq = @seq
+                    WHERE ad_id = @id
+                    """, ("@id", id), ("@now", now), ("@note", options.Note), ("@seq", seq));
+                Log(States.Approved, note: options.Note);
+                return ActionResult.Done;
+
+            case "check":
+                if (c.State != States.Shortlisted || options.Label is not (CheckLabels.HideOk or CheckLabels.ShouldShow))
+                {
+                    return ActionResult.NotAllowed;
+                }
+
+                if (c.CheckLabel == options.Label)
+                {
+                    return ActionResult.Unchanged;
+                }
+
+                Execute(connection, transaction, """
+                    UPDATE candidate SET check_label = @label, acted_utc = COALESCE(acted_utc, @now), seq = @seq WHERE ad_id = @id
+                    """, ("@id", id), ("@label", options.Label), ("@now", now), ("@seq", seq));
+                Log(c.State, [options.Label]);
                 return ActionResult.Done;
 
             case "undo":
@@ -467,6 +562,8 @@ public sealed partial class PipelineStore
                 if (c.State == States.Applied)
                 {
                     Execute(connection, transaction, "DELETE FROM applied_log WHERE ad_id = @id", ("@id", id));
+                    Execute(connection, transaction, "DELETE FROM app_event WHERE ad_id = @id AND kind = 'applied' AND source = 'owner' AND seq = @seq",
+                        ("@id", id), ("@seq", c.Seq));
                 }
 
                 if (c.CorrectedUtc is not null && back is States.Filtered or States.Duplicate)
@@ -475,11 +572,16 @@ public sealed partial class PipelineStore
                     Execute(connection, transaction, "UPDATE candidate SET corrected_utc = NULL WHERE ad_id = @id", ("@id", id));
                 }
 
+                // Back to ready from a redo: the papers it had are still there.
+                var readyAgain = back == States.Ready && c.State == States.Approved && c.RedoNote is not null;
                 Execute(connection, transaction, """
                     UPDATE candidate SET state = @back, state_utc = @now, undo_state = NULL, seq = @seq,
-                        applied_utc = CASE WHEN @back = 'applied' THEN applied_utc ELSE NULL END
+                        applied_utc = CASE WHEN @back = 'applied' THEN applied_utc ELSE NULL END,
+                        doc_status = CASE WHEN @ready THEN 'ready' ELSE doc_status END,
+                        redo_note = CASE WHEN @ready THEN NULL ELSE redo_note END
                     WHERE ad_id = @id
-                    """, ("@id", id), ("@back", back), ("@now", (now)), ("@seq", seq));
+                    """, ("@id", id), ("@back", back), ("@now", (now)), ("@seq", seq), ("@ready", readyAgain));
+                Log(back);
                 return ActionResult.Done;
 
             default:
@@ -514,11 +616,27 @@ public sealed partial class PipelineStore
             {
                 changed += published.Contains(id)
                     ? Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = NULL WHERE ad_id = @id AND unpublished_utc IS NOT NULL", ("@id", id))
-                    : Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = @now WHERE ad_id = @id AND unpublished_utc IS NULL", ("@id", id), ("@now", (now)));
+                    : Unpublished(connection, transaction, id, now);
             }
 
             return changed;
         }, ct);
+
+    /// <summary>Flags an ad as no longer published; on an ad the owner acted on, that goes into its history too.</summary>
+    private static int Unpublished(NpgsqlConnection connection, NpgsqlTransaction transaction, string id, DateTimeOffset now)
+    {
+        if (Execute(connection, transaction, "UPDATE candidate SET unpublished_utc = @now WHERE ad_id = @id AND unpublished_utc IS NULL", ("@id", id), ("@now", now)) == 0)
+        {
+            return 0;
+        }
+
+        if (Count(connection, transaction, "SELECT COUNT(*) FROM candidate WHERE ad_id = @id AND acted_utc IS NOT NULL", ("@id", id)) == 1)
+        {
+            AddSystemEvent(connection, transaction, id, "unpublished", null, now, NextSeq(connection, transaction));
+        }
+
+        return 1;
+    }
 
     // ---- Row mapping ------------------------------------------------------------------------------------
 
@@ -587,6 +705,12 @@ public sealed partial class PipelineStore
                 UnpublishedUtc = Time(r, 53),
                 Seq = r.GetInt64(54),
                 ActedUtc = Time(r, 55),
+                Score = r.IsDBNull(56) ? null : r.GetInt32(56),
+                RatingModel = Text(r, 57),
+                PreferenceVersion = r.IsDBNull(58) ? null : r.GetInt32(58),
+                HowToApply = Text(r, 59) is { } how ? JsonSerializer.Deserialize<HowToApply>(how, StoredJson) : null,
+                RedoNote = Text(r, 60),
+                CheckLabel = Text(r, 61),
             });
         }
 

@@ -19,8 +19,10 @@ internal sealed record CandidateItem(
     DateTimeOffset? DeadlineUtc,
     string? Url,
     string? Rating,
+    int? Score,
     string? RatingReason,
     IReadOnlyList<string> RatingGaps,
+    string? RatingModel,
     string? DecisionRule,
     string? DecisionRuleName,
     string? DecisionReason,
@@ -32,13 +34,15 @@ internal sealed record CandidateItem(
     DateTimeOffset? AppliedUtc,
     bool Unpublished,
     bool CanUndo,
-    DateTimeOffset StateUtc)
+    DateTimeOffset StateUtc,
+    string? RedoNote,
+    string? CheckLabel)
 {
     public static CandidateItem From(Candidate c) => new(
-        c.Id, c.State, c.Headline, c.Employer, c.Place, c.Worktime, c.PublishedUtc, c.DeadlineUtc, c.Url, c.Rating, c.RatingReason, c.RatingGaps,
+        c.Id, c.State, c.Headline, c.Employer, c.Place, c.Worktime, c.PublishedUtc, c.DeadlineUtc, c.Url, c.Rating, c.Score, c.RatingReason, c.RatingGaps, c.RatingModel,
         c.DecisionRule, c.DecisionRule is null ? null : RuleEngine.RuleName(c.DecisionRule), c.DecisionReason, c.DuplicateOf, c.CorrectedUtc is not null,
         c.DocStatus, c.DocFolder, c.DocNote, c.AppliedUtc, c.UnpublishedUtc is not null,
-        c.UndoState is not null && c.State is not (States.Generating or States.Triaging), c.StateUtc);
+        c.UndoState is not null && c.State is not (States.Generating or States.Triaging), c.StateUtc, c.RedoNote, c.CheckLabel);
 }
 
 internal sealed record CandidateDetail(
@@ -55,9 +59,15 @@ internal sealed record CandidateDetail(
     string? Description,
     IReadOnlyList<Core.Details.AdRequirement> Requirements,
     bool TextDropped,
-    string Origin);
+    string Origin,
+    HowToApply? HowToApply,
+    IReadOnlyList<RatingRecord> Ratings,
+    IReadOnlyList<DecisionRecord> Decisions,
+    IReadOnlyList<AppEvent> Events);
 
-internal sealed record ActionRequest(string? Action);
+internal sealed record ActionRequest(string? Action, IReadOnlyList<string>? Reasons, string? Note, string? Label);
+
+internal sealed record TicketRequest(string? Kind);
 
 internal sealed record IdRequest(string? Id);
 
@@ -81,14 +91,18 @@ internal static partial class PipelineApi
     internal const int MaxPage = 200;
 
     private static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(2);
-    private static readonly string[] Actions = ["prepare", "skip", "undo", "applied", "keep", "retry"];
+    private static readonly string[] Actions = ["prepare", "skip", "undo", "applied", "keep", "retry", "redo", "reasons", "check"];
+
+    /// <summary>What a download ticket is for: the full export, the data set alone, or the activity report.</summary>
+    private static readonly string[] TicketKinds = ["export", "dataset", "activity"];
 
     public static void Map(WebApplication app, WebAppDependencies deps, PipelineService pipeline)
     {
         var api = app.MapGroup("/api/pipeline").RequireRateLimiting(WebApp.ApiPolicy);
-        var tickets = new ConcurrentDictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        var tickets = new ConcurrentDictionary<string, (DateTimeOffset Expires, string Kind)>(StringComparer.Ordinal);
+        MapDecisions(api, deps, pipeline);
 
-        api.MapGet("/status", (CancellationToken ct) => StatusAsync(pipeline, ct));
+        api.MapGet("/status", (CancellationToken ct) => StatusAsync(deps, pipeline, ct));
         api.MapGet("/candidates", async (HttpRequest request, CancellationToken ct) =>
         {
             var tab = request.Query["tab"].ToString();
@@ -106,7 +120,7 @@ internal static partial class PipelineApi
             !AdId().IsMatch(id)
                 ? BadRequest("Not an ad ID.")
                 : await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false) is { } c
-                    ? Results.Json(Detail(c))
+                    ? Results.Json(await DetailAsync(pipeline.Store, c, ct).ConfigureAwait(false))
                     : NotFound());
         api.MapPost("/candidates/{id}/action", async (string id, HttpRequest request, CancellationToken ct) =>
         {
@@ -116,8 +130,13 @@ internal static partial class PipelineApi
                 return BadRequest("Unknown ad or action.");
             }
 
+            if (!TryActionOptions(body, out var options, out var error))
+            {
+                return BadRequest(error);
+            }
+
             var version = (await pipeline.Store.GetProfileAsync(ct).ConfigureAwait(false))?.Version ?? 0;
-            var result = await pipeline.Store.ActAsync(id, action, version, deps.Time.GetUtcNow(), ct).ConfigureAwait(false);
+            var result = await pipeline.Store.ActAsync(id, action, options, version, deps.Time.GetUtcNow(), ct).ConfigureAwait(false);
             return ActionAnswer(result, await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false));
         });
         api.MapPost("/prepare", async (HttpRequest request, CancellationToken ct) =>
@@ -274,29 +293,56 @@ internal static partial class PipelineApi
             return Results.Json(new { restarting = true });
         });
 
-        api.MapPost("/export-ticket", () =>
+        api.MapPost("/export-ticket", async (HttpRequest request, CancellationToken ct) =>
         {
+            // An empty or bodiless request asks for the full export, as it always has.
+            var kind = (await ReadAsync<TicketRequest>(request, ct).ConfigureAwait(false))?.Kind ?? "export";
+            if (!TicketKinds.Contains(kind))
+            {
+                return BadRequest("A download is an export, the data set or the activity report.");
+            }
+
             var now = deps.Time.GetUtcNow();
-            foreach (var old in tickets.Where(t => t.Value < now).Select(t => t.Key).ToList())
+            foreach (var old in tickets.Where(t => t.Value.Expires < now).Select(t => t.Key).ToList())
             {
                 tickets.TryRemove(old, out _);
             }
 
             var ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            tickets[ticket] = now + TicketLifetime;
+            tickets[ticket] = (now + TicketLifetime, kind);
             return Results.Json(new { url = $"/export/{ticket}" });
         });
 
         // Opened by navigation so the browser's own download handles it; the ticket is single-use and short-lived.
         app.MapGet("/export/{ticket}", async (string ticket, HttpContext context) =>
         {
-            if (!Ticket().IsMatch(ticket) || !tickets.TryRemove(ticket, out var expires) || expires < deps.Time.GetUtcNow())
+            if (!Ticket().IsMatch(ticket) || !tickets.TryRemove(ticket, out var granted) || granted.Expires < deps.Time.GetUtcNow())
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
                 return;
             }
 
-            await StreamExportAsync(context, deps, pipeline).ConfigureAwait(false);
+            if (granted.Kind == "export")
+            {
+                await StreamExportAsync(context, deps, pipeline).ConfigureAwait(false);
+                return;
+            }
+
+            // The data set or the activity report alone: not a backup, so it doesn't count as an export.
+            var stamp = $"{Core.Time.SwedishTime.ToLocal(deps.Time.GetUtcNow()):yyyy-MM-dd}";
+            var dataset = granted.Kind == "dataset";
+            context.Response.ContentType = dataset ? "application/x-ndjson; charset=utf-8" : "text/csv; charset=utf-8";
+            context.Response.Headers.ContentDisposition = dataset
+                ? $"attachment; filename=\"arbetswatch-dataset-{stamp}.jsonl\""
+                : $"attachment; filename=\"arbetswatch-activity-report-{stamp}.csv\"";
+            if (context.Features.Get<IHttpBodyControlFeature>() is { } control)
+            {
+                control.AllowSynchronousIO = true; // The writers write synchronously inside one snapshot; this response only.
+            }
+
+            _ = dataset
+                ? await PipelineDataset.WriteDatasetAsync(context.Response.Body, pipeline.Store, deps.Places, context.RequestAborted).ConfigureAwait(false)
+                : await PipelineDataset.WriteActivityAsync(context.Response.Body, pipeline.Store, context.RequestAborted).ConfigureAwait(false);
         }).RequireRateLimiting(WebApp.UpstreamPolicy);
     }
 
@@ -313,7 +359,7 @@ internal static partial class PipelineApi
             body.AllowSynchronousIO = true; // ZipArchive writes synchronously; this response only.
         }
 
-        var (seq, bytes) = await PipelineExport.WriteAsync(context.Response.Body, pipeline.Store, deps.AppVersion, now, context.RequestAborted)
+        var (seq, bytes) = await PipelineExport.WriteAsync(context.Response.Body, pipeline.Store, deps.AppVersion, now, context.RequestAborted, deps.Places)
             .ConfigureAwait(false);
         await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
         if (!context.RequestAborted.IsCancellationRequested)
@@ -322,9 +368,15 @@ internal static partial class PipelineApi
         }
     }
 
-    private static async Task<IResult> StatusAsync(PipelineService pipeline, CancellationToken ct)
+    private static async Task<IResult> StatusAsync(WebAppDependencies deps, PipelineService pipeline, CancellationToken ct)
     {
         var counts = await pipeline.Store.CountStatesAsync(ct).ConfigureAwait(false);
+        var tabs = await pipeline.Store.CountTabsAsync(ct).ConfigureAwait(false);
+        var settings = await pipeline.Store.GetSettingsAsync(ct).ConfigureAwait(false);
+        var now = deps.Time.GetUtcNow();
+        var followUps = await pipeline.Store.FollowUpsAsync(PipelineStore.LocalDate(now), settings.NoReplyWeeks, ct).ConfigureAwait(false);
+        var check = await pipeline.Store.CheckAsync(now, ct).ConfigureAwait(false);
+        var sync = await deps.Store.ReadSyncStateAsync(ct).ConfigureAwait(false);
         var profile = await pipeline.Store.GetProfileAsync(ct).ConfigureAwait(false);
         var mark = await pipeline.Store.ExportMarkAsync(ct).ConfigureAwait(false);
         var workers = new Dictionary<string, DateTimeOffset?>(StringComparer.Ordinal);
@@ -336,8 +388,14 @@ internal static partial class PipelineApi
 
         return Results.Json(new
         {
-            tabs = States.Tabs.ToDictionary(t => t.Key, t => t.Value.Sum(s => counts[s])),
+            tabs,
             states = counts,
+            lastRefreshUtc = sync.LastSuccessUtc,
+            // Whichever of the owner's scripts called last: they all run on the PC.
+            pcLastSeenUtc = workers.Values.Max(),
+            hideMode = settings.Hide.Mode,
+            followUps = followUps.Count,
+            checkDue = check.Due,
             profileVersion = profile?.Version ?? 0,
             lowDisk = pipeline.LowDisk,
             freeBytes = pipeline.FreeBytes,
@@ -381,9 +439,76 @@ internal static partial class PipelineApi
         _ => Results.Json(new { result = result.ToString().ToLowerInvariant(), item = candidate is null ? null : CandidateItem.From(candidate) }),
     };
 
-    private static CandidateDetail Detail(Candidate c) => new(
+    private static async Task<CandidateDetail> DetailAsync(PipelineStore store, Candidate c, CancellationToken ct) => new(
         CandidateItem.From(c), c.OrgNumber, c.Occupation, c.OccupationGroup, c.OccupationField, c.EmploymentType, c.Duration,
-        c.DrivingLicenceRequired, c.ExperienceRequired, c.DetailsStatus, c.Description, c.Requirements, c.TextDroppedUtc is not null, c.Origin);
+        c.DrivingLicenceRequired, c.ExperienceRequired, c.DetailsStatus, c.Description, c.Requirements, c.TextDroppedUtc is not null, c.Origin,
+        c.HowToApply,
+        await store.ListRatingsAsync(c.Id, ct).ConfigureAwait(false),
+        await store.ListDecisionsAsync(c.Id, ct).ConfigureAwait(false),
+        await store.ListEventsAsync(c.Id, ct).ConfigureAwait(false));
+
+    /// <summary>Skip reasons and note (skip, reasons), a redo note (redo), a check label (check); nothing else carries any.</summary>
+    private static bool TryActionOptions(ActionRequest body, out ActionOptions options, out string error)
+    {
+        options = ActionOptions.None;
+        error = string.Empty;
+        var reasons = body.Reasons ?? [];
+        var note = PlainText(body.Note) is { Length: > 0 } n ? n : null;
+        if (body.Note is { } raw && PlainText(raw) is null)
+        {
+            error = "The note has control characters.";
+            return false;
+        }
+
+        switch (body.Action)
+        {
+            case "skip" or "reasons":
+                if (reasons.Count > SkipReasons.All.Count || reasons.Any(r => r is null || !SkipReasons.All.Contains(r)) ||
+                    reasons.Distinct(StringComparer.Ordinal).Count() != reasons.Count || note is { Length: > SkipReasons.MaxNote })
+                {
+                    error = $"Skip reasons are {string.Join(", ", SkipReasons.All)}, each once, with a note of at most {SkipReasons.MaxNote} characters.";
+                    return false;
+                }
+
+                if (reasons.Contains(SkipReasons.Other) && note is null)
+                {
+                    error = "\"Other\" needs a note.";
+                    return false;
+                }
+
+                options = new ActionOptions(reasons, note, null);
+                return true;
+
+            case "redo":
+                if (note is null || note.Length > ActionOptions.MaxRedoNote)
+                {
+                    error = $"Say what to change, in at most {ActionOptions.MaxRedoNote} characters.";
+                    return false;
+                }
+
+                options = new ActionOptions([], note, null);
+                return true;
+
+            case "check":
+                if (body.Label is not (CheckLabels.HideOk or CheckLabels.ShouldShow))
+                {
+                    error = $"The label is {CheckLabels.HideOk} or {CheckLabels.ShouldShow}.";
+                    return false;
+                }
+
+                options = new ActionOptions([], null, body.Label);
+                return true;
+
+            default:
+                if (reasons.Count > 0 || note is not null || body.Label is not null)
+                {
+                    error = "That action takes no reasons, note or label.";
+                    return false;
+                }
+
+                return true;
+        }
+    }
 
     private static object SampleJson(PreviewSample s) =>
         new { id = s.Id, headline = s.Headline, employer = s.Employer, place = s.Place, rule = s.Rule, ruleName = RuleEngine.RuleName(s.Rule), reason = s.Reason };

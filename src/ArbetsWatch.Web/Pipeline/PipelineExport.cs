@@ -32,15 +32,17 @@ public static class PipelineExport
     public const string ManifestName = "manifest.json";
 
     /// <summary>The tables a restore fills, parents first. Worker claims are short-lived and not exported.</summary>
-    internal static readonly string[] Tables = ["meta", "profile_version", "candidate", "fingerprint", "correction", "applied_log"];
+    internal static readonly string[] Tables =
+        ["meta", "profile_version", "preference_version", "candidate", "fingerprint", "correction", "applied_log", "rating", "decision", "app_event"];
 
     /// <summary>Tables with an identity column, whose sequence a restore moves past the restored rows.</summary>
-    private static readonly (string Table, string Column)[] Identities = [("correction", "id")];
+    private static readonly (string Table, string Column)[] Identities = [("correction", "id"), ("rating", "id"), ("decision", "id"), ("app_event", "id")];
 
     private static readonly JsonSerializerOptions ManifestJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     /// <summary>Writes the zip and returns the change number it covers and the bytes written.</summary>
-    public static Task<(long Seq, long Bytes)> WriteAsync(Stream output, PipelineStore store, string appVersion, DateTimeOffset now, CancellationToken ct) =>
+    public static Task<(long Seq, long Bytes)> WriteAsync(
+        Stream output, PipelineStore store, string appVersion, DateTimeOffset now, CancellationToken ct, Core.Places.PlaceCatalog? places = null) =>
         store.SnapshotAsync((db, tx) =>
         {
             var seq = PipelineStore.ParseLong(PipelineStore.GetMeta(db, tx, MetaKeys.Seq)) ?? 0;
@@ -70,6 +72,8 @@ public static class PipelineExport
                 files.Add(Entry(zip, "corrections.csv", stream => WriteCsv(db, tx, stream,
                     "SELECT ad_id, created_utc, rule, reason, headline, employer, profile_version FROM correction ORDER BY created_utc",
                     ["id", "created", "rule", "reason", "headline", "employer", "profile_version"], ct), ct));
+                files.Add(Entry(zip, PipelineDataset.DatasetName, stream => PipelineDataset.WriteDataset(db, tx, stream, places, ct), ct));
+                files.Add(Entry(zip, PipelineDataset.ActivityName, stream => PipelineDataset.WriteActivity(db, tx, stream, ct), ct));
 
                 var manifest = new ExportManifest(Format, FormatVersion, PipelineStore.SchemaVersion, appVersion, now, seq, counts, files);
                 var entry = zip.CreateEntry(ManifestName, CompressionLevel.Optimal);

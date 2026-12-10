@@ -135,6 +135,73 @@ public sealed partial class PipelineStore : IDisposable
             ad_ids jsonb NOT NULL
         );
         """,
+
+        // 2: the data set for tuning AI rating (docs/pipeline.md, "Ratings, decisions and history").
+        """
+        ALTER TABLE candidate
+            ADD COLUMN score integer,
+            ADD COLUMN rating_model text,
+            ADD COLUMN preference_version integer,
+            ADD COLUMN how_to_apply jsonb,
+            ADD COLUMN redo_note text,
+            ADD COLUMN check_label text;
+
+        -- Every rating a worker posted; the candidate's rating columns repeat the latest.
+        CREATE TABLE rating (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ad_id text NOT NULL REFERENCES candidate (ad_id) ON DELETE CASCADE,
+            rated_utc timestamptz NOT NULL,
+            verdict text NOT NULL,
+            score integer NOT NULL CHECK (score BETWEEN 0 AND 100),
+            reason text NOT NULL,
+            gaps jsonb NOT NULL,
+            model text NOT NULL,
+            preference_version integer NOT NULL,
+            seq bigint NOT NULL,
+            UNIQUE (ad_id, model, preference_version)
+        );
+
+        -- The owner's preference text, every version kept.
+        CREATE TABLE preference_version (
+            version integer PRIMARY KEY,
+            saved_utc timestamptz NOT NULL,
+            wants text NOT NULL,
+            avoids text NOT NULL,
+            deal_breakers text NOT NULL,
+            note text
+        );
+
+        -- Every action the owner took on an ad, with skip reasons, notes and the hiding setting in force.
+        CREATE TABLE decision (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ad_id text NOT NULL REFERENCES candidate (ad_id) ON DELETE CASCADE,
+            decided_utc timestamptz NOT NULL,
+            action text NOT NULL,
+            from_state text NOT NULL,
+            to_state text NOT NULL,
+            reasons jsonb NOT NULL DEFAULT '[]',
+            note text,
+            hide_setting text NOT NULL,
+            seq bigint NOT NULL
+        );
+        CREATE INDEX ix_decision_ad ON decision (ad_id, decided_utc);
+
+        -- Application history. The owner's events carry a date only; the server's own carry the instant.
+        CREATE TABLE app_event (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            ad_id text NOT NULL REFERENCES candidate (ad_id) ON DELETE CASCADE,
+            kind text NOT NULL,
+            source text NOT NULL,
+            event_date date,
+            event_utc timestamptz,
+            note text,
+            created_utc timestamptz NOT NULL,
+            seq bigint NOT NULL,
+            CHECK ((source = 'owner' AND event_date IS NOT NULL AND event_utc IS NULL) OR
+                   (source = 'system' AND event_utc IS NOT NULL AND event_date IS NULL))
+        );
+        CREATE INDEX ix_app_event_ad ON app_event (ad_id);
+        """,
     ];
 
     private readonly NpgsqlDataSource _source;
@@ -460,4 +527,6 @@ public static class MetaKeys
     public const string LastPruneUtc = "prune.utc";
     public const string InstanceId = "instance.id";
     public const string WorkerSeenPrefix = "worker.seen.";
+    public const string HideSetting = "setting.hide";
+    public const string NoReplyWeeks = "setting.noReplyWeeks";
 }

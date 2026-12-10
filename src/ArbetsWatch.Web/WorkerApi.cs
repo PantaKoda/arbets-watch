@@ -7,13 +7,20 @@ namespace ArbetsWatch.Web;
 
 internal sealed record ClaimRequest(string? ClaimId, int Max);
 
-internal sealed record RatingItem(string? Id, string? Verdict, string? Reason, IReadOnlyList<string>? Gaps);
+internal sealed record RatingItem(string? Id, string? Verdict, int? Score, string? Reason, IReadOnlyList<string>? Gaps, string? Model, int? PreferenceVersion);
 
 internal sealed record RatingsRequest(IReadOnlyList<RatingItem>? Ratings);
 
 internal sealed record DocumentStatusRequest(string? Id, string? Status, string? Folder, string? Note);
 
-internal sealed record WorkerRating(string Verdict, string? Reason, IReadOnlyList<string> Gaps);
+internal sealed record WorkerRating(string Verdict, int? Score, string? Reason, IReadOnlyList<string> Gaps, string? Model, int? PreferenceVersion);
+
+/// <summary>The owner's preference text as the triage worker gets it; version 0 and empty fields when none was written.</summary>
+internal sealed record WorkerPreferences(int Version, string Wants, string Avoids, string DealBreakers)
+{
+    public static WorkerPreferences From(PreferenceText? p) =>
+        p is null ? new(0, string.Empty, string.Empty, string.Empty) : new(p.Version, p.Wants, p.Avoids, p.DealBreakers);
+}
 
 /// <summary>An ad as a worker gets it: everything needed to rate it or write papers for it, nothing about the owner.</summary>
 internal sealed record WorkerAd(
@@ -38,13 +45,16 @@ internal sealed record WorkerAd(
     IReadOnlyList<AdRequirement> Requirements,
     string? KeptBecause,
     WorkerRating? Rating,
+    HowToApply? HowToApply,
+    string? RedoNote,
     DateTimeOffset? LeaseUntilUtc)
 {
     public static WorkerAd From(Candidate c) => new(
         c.Id, c.Headline, c.Employer, c.OrgNumber, c.Place, c.Worktime, c.PublishedUtc, c.DeadlineUtc, c.LastPublicationUtc, c.Url,
         c.Occupation, c.OccupationGroup, c.OccupationField, c.EmploymentType, c.Duration, c.DrivingLicenceRequired, c.ExperienceRequired,
         c.Description, c.Requirements, c.DecisionReason,
-        c.Rating is null ? null : new WorkerRating(c.Rating, c.RatingReason, c.RatingGaps), c.LeaseUntilUtc);
+        c.Rating is null ? null : new WorkerRating(c.Rating, c.Score, c.RatingReason, c.RatingGaps, c.RatingModel, c.PreferenceVersion),
+        c.HowToApply, c.RedoNote, c.LeaseUntilUtc);
 }
 
 /// <summary>
@@ -60,6 +70,10 @@ internal static partial class WorkerApi
     internal const int MaxRatings = 50;
     internal const int MaxFolder = 120;
     internal const int MaxNote = 500;
+    internal const int MaxModel = 80;
+
+    /// <summary>Recent decisions sent with a triage claim: this many "wanted" and as many "not wanted".</summary>
+    internal const int ExamplesEach = 4;
 
     public static void Map(WebApplication app, WebAppDependencies deps, PipelineService pipeline, WorkerAuth auth)
     {
@@ -115,11 +129,22 @@ internal static partial class WorkerApi
         }
 
         var ads = await pipeline.Store.ClaimAsync(scope, claimId, body.Max, deps.Time.GetUtcNow(), ct).ConfigureAwait(false);
+        var leaseUntilUtc = ads.Count == 0 ? (DateTimeOffset?)null : ads.Min(a => a.LeaseUntilUtc);
+        if (scope != "triage")
+        {
+            return Results.Json(new { claimId, leaseUntilUtc, items = ads.Select(WorkerAd.From) });
+        }
+
+        // What the rating should be made against: the preference text (its version goes back with each rating) and a
+        // small, balanced set of the owner's own recent decisions.
+        var (preferences, examples) = await pipeline.Store.WorkerContextAsync(ExamplesEach, ct).ConfigureAwait(false);
         return Results.Json(new
         {
             claimId,
-            leaseUntilUtc = ads.Count == 0 ? (DateTimeOffset?)null : ads.Min(a => a.LeaseUntilUtc),
+            leaseUntilUtc,
             items = ads.Select(WorkerAd.From),
+            preferences = WorkerPreferences.From(preferences),
+            examples,
         });
     }
 
@@ -156,7 +181,23 @@ internal static partial class WorkerApi
                 return PipelineApi.BadRequest($"Ad {id}: at most {Ratings.MaxGaps} gaps of 1 to {Ratings.MaxGap} characters.");
             }
 
-            ratings.Add(new RatingInput(id, item.Verdict, reason, [.. gaps.OfType<string>()]));
+            if (item.Score is not (>= 0 and <= 100))
+            {
+                return PipelineApi.BadRequest($"Ad {id}: the score is a whole number from 0 to 100.");
+            }
+
+            var model = Clean(item.Model);
+            if (model is null || model.Length > MaxModel || !Model().IsMatch(model))
+            {
+                return PipelineApi.BadRequest($"Ad {id}: the model label is 1 to {MaxModel} letters, digits, spaces and . _ - : / @ +.");
+            }
+
+            if (item.PreferenceVersion is not { } preferenceVersion || preferenceVersion is < 0 or > 1_000_000)
+            {
+                return PipelineApi.BadRequest($"Ad {id}: send the preferenceVersion the rating was made against (0 if there was none).");
+            }
+
+            ratings.Add(new RatingInput(id, item.Verdict, item.Score.Value, reason, [.. gaps.OfType<string>()], model, preferenceVersion));
         }
 
         if (ratings.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count() != ratings.Count)
@@ -211,4 +252,7 @@ internal static partial class WorkerApi
 
     [GeneratedRegex(@"^[\p{L}\p{N} ._()\-]+\z")]
     private static partial Regex Folder();
+
+    [GeneratedRegex(@"^[A-Za-z0-9 ._:/@+\-]+\z")]
+    private static partial Regex Model();
 }

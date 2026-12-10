@@ -61,15 +61,17 @@ public sealed partial class PipelineStore
         }, ct);
 
     /// <summary>
-    /// Stores ratings. The first rating of an ad wins: the same rating again is <c>unchanged</c>, a different one is a
-    /// <c>conflict</c> and changes nothing. A rating moves the ad only while it is new or being rated
-    /// (strong/possible → shortlisted, no → rejected); if the owner already acted on it, the rating is kept for
-    /// information (<c>stored</c>) and the state stays.
+    /// Stores ratings; every one is kept, and the candidate shows the latest. One model rates an ad once per preference
+    /// text version: the same rating again is <c>unchanged</c>, a different one a <c>conflict</c> that changes nothing. A
+    /// rating takes an ad out of new or triaging into shortlisted (<c>applied</c>), whatever the verdict: hiding is decided
+    /// when listing, by the owner's setting. Otherwise the rating is kept for information (<c>stored</c>).
+    /// A preference version that doesn't exist is <c>unknown-preference</c>.
     /// </summary>
     public Task<IReadOnlyList<ItemResult>> RateAsync(IReadOnlyList<RatingInput> ratings, DateTimeOffset now, CancellationToken ct = default) =>
         WriteAsync<IReadOnlyList<ItemResult>>((connection, transaction) =>
         {
             ExpireLeases(connection, transaction, now);
+            var latestPreference = (int)Count(connection, transaction, "SELECT COALESCE(MAX(version), 0) FROM preference_version");
             var results = new List<ItemResult>(ratings.Count);
             foreach (var rating in ratings)
             {
@@ -80,25 +82,47 @@ public sealed partial class PipelineStore
                     continue;
                 }
 
-                if (c.Rating is not null)
+                if (rating.PreferenceVersion > latestPreference)
                 {
-                    var same = c.Rating == rating.Verdict && c.RatingReason == rating.Reason && c.RatingGaps.SequenceEqual(rating.Gaps, StringComparer.Ordinal);
-                    results.Add(new(rating.Id, same ? "unchanged" : "conflict"));
+                    results.Add(new(rating.Id, "unknown-preference"));
                     continue;
                 }
 
+                using (var existing = Command(connection, transaction, """
+                    SELECT verdict, score, reason, gaps::text FROM rating WHERE ad_id = @id AND model = @model AND preference_version = @version
+                    """, ("@id", rating.Id), ("@model", rating.Model), ("@version", rating.PreferenceVersion)))
+                using (var r = existing.ExecuteReader())
+                {
+                    if (r.Read())
+                    {
+                        var same = r.GetString(0) == rating.Verdict && r.GetInt32(1) == rating.Score && r.GetString(2) == rating.Reason &&
+                                   (JsonSerializer.Deserialize<List<string>>(r.GetString(3), StoredJson) ?? []).SequenceEqual(rating.Gaps, StringComparer.Ordinal);
+                        results.Add(new(rating.Id, same ? "unchanged" : "conflict"));
+                        continue;
+                    }
+                }
+
                 var seq = NextSeq(connection, transaction);
-                Execute(connection, transaction,
-                    "UPDATE candidate SET rating = @verdict, rating_reason = @reason, rating_gaps = @gaps, rated_utc = @now, seq = @seq WHERE ad_id = @id",
-                    ("@id", rating.Id), ("@verdict", rating.Verdict), ("@reason", rating.Reason), ("@gaps", Json(gaps)), ("@now", (now)), ("@seq", seq));
+                Execute(connection, transaction, """
+                    INSERT INTO rating (ad_id, rated_utc, verdict, score, reason, gaps, model, preference_version, seq)
+                    VALUES (@id, @now, @verdict, @score, @reason, @gaps, @model, @version, @seq)
+                    """,
+                    ("@id", rating.Id), ("@now", now), ("@verdict", rating.Verdict), ("@score", rating.Score), ("@reason", rating.Reason),
+                    ("@gaps", Json(gaps)), ("@model", rating.Model), ("@version", rating.PreferenceVersion), ("@seq", seq));
+                Execute(connection, transaction, """
+                    UPDATE candidate SET rating = @verdict, rating_reason = @reason, rating_gaps = @gaps, rated_utc = @now, score = @score,
+                        rating_model = @model, preference_version = @version, seq = @seq
+                    WHERE ad_id = @id
+                    """,
+                    ("@id", rating.Id), ("@verdict", rating.Verdict), ("@reason", rating.Reason), ("@gaps", Json(gaps)), ("@now", now),
+                    ("@score", rating.Score), ("@model", rating.Model), ("@version", rating.PreferenceVersion), ("@seq", seq));
 
                 if (c.State is States.New or States.Triaging)
                 {
-                    var to = rating.Verdict == Ratings.No ? States.Rejected : States.Shortlisted;
                     Execute(connection, transaction, """
-                        UPDATE candidate SET state = @to, state_utc = @now, lease_state = NULL, lease_until_utc = NULL, lease_claim = NULL
+                        UPDATE candidate SET state = 'shortlisted', state_utc = @now, lease_state = NULL, lease_until_utc = NULL, lease_claim = NULL
                         WHERE ad_id = @id
-                        """, ("@id", rating.Id), ("@to", to), ("@now", (now)));
+                        """, ("@id", rating.Id), ("@now", now));
                     results.Add(new(rating.Id, "applied"));
                 }
                 else
@@ -131,8 +155,10 @@ public sealed partial class PipelineStore
             var seq = NextSeq(connection, transaction);
             var active = c.State is States.Generating or States.Approved;
             var to = !active ? c.State : status == "ready" ? States.Ready : States.Approved;
+            AddSystemEvent(connection, transaction, id, status == "ready" ? "papers_ready" : "papers_failed", status == "ready" ? folder : note, now, seq);
             Execute(connection, transaction, """
                 UPDATE candidate SET doc_status = @status, doc_folder = @folder, doc_note = @note, doc_utc = @now, seq = @seq,
+                    redo_note = CASE WHEN @status = 'ready' AND @active THEN NULL ELSE redo_note END,
                     state = @to, state_utc = CASE WHEN state = @to THEN state_utc ELSE @now END,
                     lease_state = CASE WHEN @active THEN NULL ELSE lease_state END,
                     lease_until_utc = CASE WHEN @active THEN NULL ELSE lease_until_utc END,

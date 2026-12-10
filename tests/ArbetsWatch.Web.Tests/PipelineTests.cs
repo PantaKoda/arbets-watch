@@ -42,6 +42,9 @@ public sealed class PipelineTests
         Assert.Empty(await h.Store.ListTabAsync("review", 100, 0));
     }
 
+    private static RatingInput Rating(string id, string verdict, string reason, string[] gaps, int score = 70, string model = "test-model", int preferenceVersion = 0) =>
+        new(id, verdict, score, reason, gaps, model, preferenceVersion);
+
     [Fact]
     public async Task Without_a_saved_profile_nothing_is_fed()
     {
@@ -311,7 +314,7 @@ public sealed class PipelineTests
         Assert.Equal(States.New, (await h.GetAsync(id)).State);
 
         // The worker comes back later: its late rating still counts.
-        var results = await h.Store.RateAsync([new RatingInput(id, Ratings.Strong, "Good fit", ["Swedish B2"])], h.Time.Now);
+        var results = await h.Store.RateAsync([Rating(id, Ratings.Strong, "Good fit", ["Swedish B2"])], h.Time.Now);
         Assert.Equal("applied", Assert.Single(results).Result);
         Assert.Equal(States.Shortlisted, (await h.GetAsync(id)).State);
     }
@@ -329,16 +332,26 @@ public sealed class PipelineTests
     }
 
     [Fact]
-    public async Task Ratings_are_idempotent_and_the_first_one_wins()
+    public async Task Every_rating_is_kept_once_per_model_and_preference_version_and_the_ad_shows_the_latest()
     {
         await using var h = await WithArrivalsAsync(null, "920");
-        var rating = new RatingInput("920", Ratings.No, "Needs a licence", []);
+        var rating = Rating("920", Ratings.No, "Needs a licence", [], score: 12);
 
         Assert.Equal("applied", (await h.Store.RateAsync([rating], h.Time.Now))[0].Result);
         Assert.Equal("unchanged", (await h.Store.RateAsync([rating], h.Time.Now))[0].Result);
         Assert.Equal("conflict", (await h.Store.RateAsync([rating with { Verdict = Ratings.Strong }], h.Time.Now))[0].Result);
+        Assert.Equal("conflict", (await h.Store.RateAsync([rating with { Score = 13 }], h.Time.Now))[0].Result);
         Assert.Equal("unknown", (await h.Store.RateAsync([rating with { Id = "999999" }], h.Time.Now))[0].Result);
-        Assert.Equal(States.Rejected, (await h.GetAsync("920")).State);
+        Assert.Equal("unknown-preference", (await h.Store.RateAsync([rating with { PreferenceVersion = 1 }], h.Time.Now))[0].Result);
+
+        // A "no" no longer rejects: the ad waits in To review, sorted last, unless the owner turns hiding on.
+        Assert.Equal((States.Shortlisted, 12), ((await h.GetAsync("920")).State, (await h.GetAsync("920")).Score));
+
+        h.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal("stored", (await h.Store.RateAsync([rating with { Model = "other-model", Verdict = Ratings.Possible, Score = 55 }], h.Time.Now))[0].Result);
+        var c = await h.GetAsync("920");
+        Assert.Equal((Ratings.Possible, 55, "other-model", 0), (c.Rating, c.Score, c.RatingModel, c.PreferenceVersion));
+        Assert.Equal([12, 55], (await h.Store.ListRatingsAsync("920")).Select(r => r.Score));
     }
 
     [Fact]
@@ -347,7 +360,7 @@ public sealed class PipelineTests
         await using var h = await WithArrivalsAsync(null, "930");
         await h.Store.ActAsync("930", "skip", 1, h.Time.Now);
 
-        var result = await h.Store.RateAsync([new RatingInput("930", Ratings.Strong, "Great", [])], h.Time.Now);
+        var result = await h.Store.RateAsync([Rating("930", Ratings.Strong, "Great", [])], h.Time.Now);
 
         Assert.Equal("stored", result[0].Result);
         var c = await h.GetAsync("930");
@@ -498,7 +511,7 @@ public sealed class PipelineTests
     public async Task An_export_restores_into_a_fresh_instance_with_everything_it_held()
     {
         await using var h = await WithArrivalsAsync(null, "1100", "1101");
-        await h.Store.RateAsync([new RatingInput("1100", Ratings.Strong, "Fits well", ["Driving licence"])], h.Time.Now);
+        await h.Store.RateAsync([Rating("1100", Ratings.Strong, "Fits well", ["Driving licence"])], h.Time.Now);
         await h.Store.ActAsync("1101", "applied", 1, h.Time.Now);
         var zipPath = Path.Combine(h.Layout.DataDirectory, "export.zip");
 
@@ -513,7 +526,7 @@ public sealed class PipelineTests
         {
             var manifest = JsonDocument.Parse(zip.GetEntry("manifest.json")!.Open()).RootElement;
             Assert.Equal(PipelineExport.Format, manifest.GetProperty("format").GetString());
-            Assert.Equal(PipelineExport.Tables.Length + 5, manifest.GetProperty("files").GetArrayLength());
+            Assert.Equal(PipelineExport.Tables.Length + 7, manifest.GetProperty("files").GetArrayLength());
             using var csv = new StreamReader(zip.GetEntry("candidates.csv")!.Open());
             var text = await csv.ReadToEndAsync();
             Assert.Contains("Fits well", text, StringComparison.Ordinal);

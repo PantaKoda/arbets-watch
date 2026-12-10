@@ -47,6 +47,8 @@ public sealed record AdFacts
     public string? Description { get; init; }
 
     public IReadOnlyList<AdRequirement> Requirements { get; init; } = [];
+
+    public HowToApply? HowToApply { get; init; }
 }
 
 public enum AdFactsStatus
@@ -139,6 +141,7 @@ public static partial class AdFactsParser
             Description = description,
             Requirements = [.. details.Requirements.Take(AdFacts.MaxRequirements)
                 .Select(r => r with { Category = Cap(r.Category, 40)!, Label = Cap(r.Label, 120)! })],
+            HowToApply = HowToApply.From(details.Application),
         };
     }
 

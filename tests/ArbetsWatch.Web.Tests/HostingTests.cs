@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -33,7 +34,7 @@ public sealed class HostingTests
     public static TheoryData<string, string, WorkerScope, string?> WorkerRoutes => new()
     {
         { "POST", "/api/worker/triage/claim", WorkerScope.Triage, """{"claimId":"claim-12345678","max":5}""" },
-        { "POST", "/api/worker/triage/ratings", WorkerScope.Triage, """{"ratings":[{"id":"999","verdict":"no","reason":"r","gaps":[]}]}""" },
+        { "POST", "/api/worker/triage/ratings", WorkerScope.Triage, """{"ratings":[{"id":"999","verdict":"no","score":10,"reason":"r","gaps":[],"model":"m","preferenceVersion":0}]}""" },
         { "POST", "/api/worker/documents/claim", WorkerScope.Documents, """{"claimId":"claim-12345678","max":1}""" },
         { "POST", "/api/worker/documents/status", WorkerScope.Documents, """{"id":"999","status":"failed","note":"n"}""" },
         { "GET", "/api/worker/backup/status", WorkerScope.Backup, null },
@@ -299,13 +300,23 @@ public sealed class HostingTests
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/claim", """{"claimId":"x","max":5}""", Triage));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/claim", """{"claimId":"claim-12345678","max":500}""", Triage));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
-            """{"ratings":[{"id":"1","verdict":"maybe","reason":"r","gaps":[]}]}""", Triage));
+            """{"ratings":[{"id":"1","verdict":"maybe","score":10,"reason":"r","gaps":[],"model":"m","preferenceVersion":0}]}""", Triage));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
             "{\"ratings\":[{\"id\":\"1\",\"verdict\":\"no\",\"reason\":\"" + new string('a', 201) + "\",\"gaps\":[]}]}", Triage));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
-            """{"ratings":[{"id":"1","verdict":"no","reason":"r","gaps":["a","b","c","d"]}]}""", Triage));
+            """{"ratings":[{"id":"1","verdict":"no","score":10,"reason":"r","gaps":["a","b","c","d"],"model":"m","preferenceVersion":0}]}""", Triage));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
-            """{"ratings":[{"id":"1","verdict":"no","reason":"bell\u0007","gaps":[]}]}""", Triage));
+            """{"ratings":[{"id":"1","verdict":"no","score":10,"reason":"bell\u0007","gaps":[],"model":"m","preferenceVersion":0}]}""", Triage));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
+            """{"ratings":[{"id":"1","verdict":"no","reason":"r","gaps":[],"model":"m","preferenceVersion":0}]}""", Triage));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
+            """{"ratings":[{"id":"1","verdict":"no","score":101,"reason":"r","gaps":[],"model":"m","preferenceVersion":0}]}""", Triage));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
+            """{"ratings":[{"id":"1","verdict":"no","score":10,"reason":"r","gaps":[],"preferenceVersion":0}]}""", Triage));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
+            """{"ratings":[{"id":"1","verdict":"no","score":10,"reason":"r","gaps":[],"model":"<script>","preferenceVersion":0}]}""", Triage));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/triage/ratings",
+            """{"ratings":[{"id":"1","verdict":"no","score":10,"reason":"r","gaps":[],"model":"m"}]}""", Triage));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/documents/status",
             """{"id":"1","status":"ready","folder":"../../etc"}""", Documents));
         Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/worker/documents/status",
@@ -349,7 +360,7 @@ public sealed class HostingTests
         Assert.Equal("Data/IT", ad.GetProperty("occupationField").GetProperty("label").GetString());
 
         var rate = await web.Http.SendAsync(Request("POST", "/api/worker/triage/ratings",
-            """{"ratings":[{"id":"5000","verdict":"strong","reason":"C# and Göteborg","gaps":["No Azure"]}]}""", Triage));
+            """{"ratings":[{"id":"5000","verdict":"strong","score":88,"reason":"C# and Göteborg","gaps":["No Azure"],"model":"local-llm","preferenceVersion":0}]}""", Triage));
         Assert.Equal("applied", (await rate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("results")[0].GetProperty("result").GetString());
 
         // The owner approves from the phone; the documents worker writes papers.
@@ -369,6 +380,90 @@ public sealed class HostingTests
         var status = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/status");
         Assert.Equal(1, status.GetProperty("tabs").GetProperty("applied").GetInt32());
         Assert.NotEqual(JsonValueKind.Null, status.GetProperty("workers").GetProperty("documents").ValueKind);
+    }
+
+    [Fact]
+    public async Task Preferences_settings_history_and_the_data_set_work_over_the_api_and_refuse_bad_input()
+    {
+        await using var web = await PrivateAsync();
+        var pipeline = web.Pipeline!;
+        await web.Http.PostAsJsonAsync("/api/pipeline/profile", new
+        {
+            profile = new { schema = 1, places = new { municipalities = new[] { WebFixture.Goteborg } } },
+            baseVersion = 0,
+        });
+        await Task.Delay(5);
+        await web.Store.CommitBatchAsync([WebFixture.Ad("6000", "Utvecklare") with { ChangedUtc = DateTimeOffset.UtcNow }],
+            Core.Filtering.AdFilter.Default, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        web.Facts.Known["6000"] = PipelineHarness.FactsFor("6000", headline: "Utvecklare");
+        await pipeline.FeedAsync();
+        await pipeline.FetchDetailsAsync();
+
+        async Task<HttpResponseMessage> Post(string path, object body) => await web.Http.PostAsJsonAsync(path, body);
+
+        // Preference text: versioned, refused when stale or with control characters; the triage claim carries it.
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/pipeline/preferences", new { wants = "C#\nSQL", avoids = "", dealBreakers = "Nights", baseVersion = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post("/api/pipeline/preferences", new { wants = "x", avoids = "", dealBreakers = "", baseVersion = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/preferences", new { wants = "bell\u0007", avoids = "", dealBreakers = "", baseVersion = 1 })).StatusCode);
+        var claim = await (await web.Http.SendAsync(Request("POST", "/api/worker/triage/claim", """{"claimId":"claim-87654321","max":5}""", Triage)))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((1, "C#\nSQL"), (claim.GetProperty("preferences").GetProperty("version").GetInt32(), claim.GetProperty("preferences").GetProperty("wants").GetString()));
+        Assert.Equal(JsonValueKind.Array, claim.GetProperty("examples").ValueKind);
+        await web.Http.SendAsync(Request("POST", "/api/worker/triage/ratings",
+            """{"ratings":[{"id":"6000","verdict":"no","score":20,"reason":"Too junior","gaps":[],"model":"local","preferenceVersion":1}]}""", Triage));
+
+        // Hiding setting and its what-if view.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/settings", new { hideMode = "below", hideBelowScore = 101 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/pipeline/settings", new { hideMode = "below", hideBelowScore = 30, noReplyWeeks = 3 })).StatusCode);
+        var hidden = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=hidden");
+        Assert.Equal("6000", hidden.GetProperty("items")[0].GetProperty("id").GetString());
+        Assert.Equal(20, hidden.GetProperty("items")[0].GetProperty("score").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await web.Http.GetAsync("/api/pipeline/settings/what-if?mode=sometimes")).StatusCode);
+        Assert.Equal(0, (await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/settings/what-if?mode=no")).GetProperty("prepared").GetInt32());
+        var check = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/check");
+        Assert.True(check.GetProperty("due").GetBoolean());
+
+        // Actions with options are checked before anything changes.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/action", new { action = "skip", reasons = new[] { "other" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/action", new { action = "skip", reasons = new[] { "bored" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/action", new { action = "prepare", note = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/action", new { action = "redo" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/pipeline/candidates/6000/action", new { action = "check", label = "should_show" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/pipeline/candidates/6000/action", new { action = "applied" })).StatusCode);
+
+        // History: dates are yyyy-MM-dd and not in the future; "decided not to apply" needs a reason.
+        var tomorrow = PipelineStore.LocalDate(DateTimeOffset.UtcNow).AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/events", new { kind = "interview", date = tomorrow })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/events", new { kind = "not_applying" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/candidates/6000/events", new { kind = "party" })).StatusCode);
+        var added = await (await Post("/api/pipeline/candidates/6000/events", new { kind = "interview", note = "Teams" })).Content.ReadFromJsonAsync<JsonElement>();
+        var eventId = added.GetProperty("id").GetInt64();
+        Assert.Equal(2, added.GetProperty("events").GetArrayLength());
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/pipeline/candidates/6000/events/{eventId}/edit", new { date = "2026-01-02", note = "Moved" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/pipeline/candidates/6000/events/{eventId}/remove", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post($"/api/pipeline/candidates/6000/events/{eventId}/remove", new { })).StatusCode);
+
+        var detail = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates/6000");
+        Assert.Equal(1, detail.GetProperty("ratings").GetArrayLength());
+        Assert.Equal(["check", "applied"], detail.GetProperty("decisions").EnumerateArray().Select(d => d.GetProperty("action").GetString()));
+
+        // Status: last refresh and when the PC was last seen.
+        var status = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/status");
+        Assert.NotEqual(JsonValueKind.Null, status.GetProperty("pcLastSeenUtc").ValueKind);
+        Assert.True(status.TryGetProperty("lastRefreshUtc", out _));
+        Assert.Equal("below", status.GetProperty("hideMode").GetString());
+
+        // The data set and the activity report, each on its own one-time link.
+        using var bare = new HttpClient { BaseAddress = web.BaseAddress };
+        foreach (var (kind, type, first) in new[] { ("dataset", "application/x-ndjson", "{\"decision\""), ("activity", "text/csv", "date_applied,") })
+        {
+            var ticket = await (await Post("/api/pipeline/export-ticket", new { kind })).Content.ReadFromJsonAsync<JsonElement>();
+            var download = await bare.GetAsync(ticket.GetProperty("url").GetString());
+            Assert.Equal(type, download.Content.Headers.ContentType?.MediaType);
+            Assert.StartsWith(first, await download.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/pipeline/export-ticket", new { kind = "everything" })).StatusCode);
     }
 
     [Fact]

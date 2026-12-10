@@ -83,6 +83,11 @@ internal sealed class RequestGuardMiddleware(RequestDelegate next, HostingOption
         (Route("/api/pipeline/storage/reset-cache"), SmallBody),
         (Route("/api/pipeline/storage/clear-logs"), SmallBody),
         (Route("/api/pipeline/export-ticket"), SmallBody),
+        (Route("/api/pipeline/settings"), SmallBody),
+        (Route("/api/pipeline/preferences"), LargeBody),
+        (Route("/api/pipeline/candidates/[0-9A-Za-z_-]{1,40}/events"), SmallBody),
+        (Route("/api/pipeline/candidates/[0-9A-Za-z_-]{1,40}/events/[0-9]{1,18}/edit"), SmallBody),
+        (Route("/api/pipeline/candidates/[0-9A-Za-z_-]{1,40}/events/[0-9]{1,18}/remove"), SmallBody),
         (Route("/api/worker/triage/claim"), SmallBody),
         (Route("/api/worker/triage/ratings"), LargeBody),
         (Route("/api/worker/documents/claim"), SmallBody),
@@ -103,16 +108,24 @@ internal sealed class RequestGuardMiddleware(RequestDelegate next, HostingOption
         var reading = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
         long? bodyLimit = null;
 
+        // A refused write's body is never read: the connection closes, so a client reusing it doesn't find it cut short.
+        Task Refuse(int status)
+        {
+            context.Response.StatusCode = status;
+            if (!reading)
+            {
+                context.Response.Headers.Connection = "close";
+            }
+
+            return Task.CompletedTask;
+        }
+
         if (!reading)
         {
             if (!hosting.PipelineEnabled || !HttpMethods.IsPost(request.Method) || WriteLimit(request.Path.Value) is not { } limit)
             {
-                context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
                 context.Response.Headers.Allow = "GET, HEAD";
-
-                // The body is never read, so the connection isn't reused for a next request that would find it closed.
-                context.Response.Headers.Connection = "close";
-                return Task.CompletedTask;
+                return Refuse(StatusCodes.Status405MethodNotAllowed);
             }
 
             bodyLimit = limit;
@@ -124,28 +137,24 @@ internal sealed class RequestGuardMiddleware(RequestDelegate next, HostingOption
         {
             if (otherSite)
             {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return Task.CompletedTask;
+                return Refuse(StatusCodes.Status403Forbidden);
             }
         }
         else if (IsApi(request) && (request.Headers[RequiredHeader] != "1" || otherSite))
         {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return Task.CompletedTask;
+            return Refuse(StatusCodes.Status403Forbidden);
         }
 
         if (bodyLimit is { } max)
         {
             if (!IsJson(request.ContentType))
             {
-                context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
-                return Task.CompletedTask;
+                return Refuse(StatusCodes.Status415UnsupportedMediaType);
             }
 
             if (request.ContentLength is > 0 && request.ContentLength > max)
             {
-                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                return Task.CompletedTask;
+                return Refuse(StatusCodes.Status413PayloadTooLarge);
             }
 
             // Kestrel's limit is 0 for everything else; this route may read up to its own limit, chunked or not.
