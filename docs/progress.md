@@ -282,6 +282,175 @@ dotnet format --verify-no-changes → clean; git diff --check → clean
 - Live on a copy of the real database (filter Göteborg, Kungälv, Mölndal; Heltid + Ej angiven), through UI Automation: the pasted link to a Malmö part-time ad showed that one ad with "1 ad · by ID, all places"; an unknown ID showed the new empty state; a word search still returned only filtered ads (128).
 - The web version (PR #23) parses search in the browser and server separately; it doesn't have ID search yet.
 
+## Web version (branch feat/web-app, not hosted)
+
+A local web port, requested by the user on 2026-11-04: security first, no leaks of secrets or sensitive data, not hosted yet. Design, security table and the before-hosting list are in `docs/web.md`.
+
+- `src/ArbetsWatch.Web`: ASP.NET Core server over Core's unchanged sync and cache, loopback only, read-only JSON API, no accounts or cookies. Frontend in `wwwroot` as plain ES modules with no npm packages (Astro was allowed but not needed). Filters, read marks, saved ads and the bookmark live in `localStorage`.
+- Core: `AdStore` gains `QueryPageAsync` (keyset paging), `CountMatchingAsync`, `QueryFirstSeenSinceAsync` and `FilterPublishedAsync`. No schema change.
+- Shared with the desktop app: e-mail addresses are stricter (no mailto parameters; a rare address with other characters is now shown as text only), and ad IDs refuse a trailing newline.
+- An independent review of the first version found that `/API/...` bypassed the case-sensitive cross-site guard, and that environment variables could put the server on `0.0.0.0`. Both were reproduced on real processes, then fixed and retested. It also found read-state races and a mailto parameter hole, fixed too.
+
+Validation on Windows 11:
+
+```text
+dotnet restore --locked-mode → ok; dotnet build --no-restore → 0 warnings, 0 errors
+dotnet test → Core 282 passed (10 new in AdPagingTests), Web 98 passed (security and API tests on a real loopback socket)
+node --test "tests/web/*.test.mjs" → 31 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed
+```
+
+- Live, with a scratch data folder and the real JobStream: first snapshot 40,168 ads in about 90 s, database 179 MB. List page 28 KB in 70 ms, full-text search 0.7 s on All Sweden. A real 5-minute poll ran and the open page followed it (that interval had no new ads).
+- In the built-in browser (Chromium), on real data: filter to Göteborg + Mölndal + all Halland, part-time; worktime chips; search and its empty state; star; bookmark and jump back; details fetched live from JobSearch; Saved tab; paging by scrolling; mark shown as read; theme, accent and phone width; restart keeps state; server stopped shows "Server not reachable" and keeps the rows.
+- A hostile ad planted in the scratch database (markup in title and employer, `javascript:` URL) showed as plain text with the canonical link, and nothing ran. CSP and Trusted Types blocked `innerHTML`, inline script, string timers and external fetch and images in the page. The `eval` probe came back allowed, most likely because the debugger bypasses CSP for its own evaluation, so `eval` remains unverified in the browser.
+- On real processes: only `127.0.0.1:<port>` listens, with `ASPNETCORE_URLS`, `ASPNETCORE_PREFERHOSTINGURLS`, `Kestrel__Endpoints__*`, `ASPNETCORE_ENVIRONMENT=Development`, or `appsettings.json` beside the binary; a search word stays out of the log at `Logging__LogLevel__Microsoft.AspNetCore=Trace`; a foreign Host gets 400, no or cross-site header 403 in either path case, a preflight and POST 405; the network address is unreachable; a second copy exits with code 3 before syncing.
+- Not verified: a real DeepL round trip (no key; translation ran against a stub); a genuinely new ad arriving live (marks were simulated by moving the watch position back, and tested with fixtures); Firefox and Safari; the JobStream-offline state in the page (server reachable, upstream not); CI on GitHub, including the new Node step, which hasn't run.
+
+## Hosted pipeline (branch feat/hosted-pipeline, not deployed)
+
+Requested on 2026-12-10: the server side of a phone-usable job-hunting inbox on a private VPS behind Tailscale, with the owner's PC doing the AI work over a worker API. Design, rules, worker API contract, storage and retention, and Tailscale setup are in `docs/pipeline.md`; `docs/web.md` lists the modes.
+
+- Branch from `origin/main` with `origin/feat/web-app` merged (conflict only in this file). Main's 0.1.8 ad-ID search applied to the web branch's three paged queries, with a test.
+- Private mode (`ARBETSWATCH_WEB_MODE=private`): explicit listen address, fixed Host names, refuses to start without three distinct worker tokens. Loopback stays the default and unchanged (the 98 existing web tests pass untouched).
+- `pipeline.db`: versioned watch profile, explainable rules with repost detection, candidate states with leases, corrections, applied log, export marks. Feeder after each refresh; details from JobSearch per candidate.
+- Worker API with three bearer scopes (triage, documents, backup); `/healthz`; streamed export with checksums and `restore`; retention gated by the last export; low-disk guard; bounded file log; reset ad cache.
+- `inbox.html`: tabs, actions with undo, details, rules editor with preview-before-save, re-run, rules file import/export, storage screen. The main page gets an Inbox link, "Prepare papers" in ad details and the low-disk status.
+- `Dockerfile` (multi-stage, non-root, `/data` volume, health check) and a `web-linux` CI job (web tests, Node tests, image build, never pushed).
+- Core: one additive method, `AdStore.QuerySummariesAsync`. No schema change; `git diff origin/main -- src/ArbetsWatch.Desktop` is empty. Lock files unchanged: the image publishes framework-dependent without a runtime identifier, so Core's `win-x64` RuntimeIdentifiers need no Linux entries, and `scripts/publish-windows.ps1` is untouched.
+
+Validation on Windows 11:
+
+```text
+dotnet restore ArbetsWatch.slnx --locked-mode → ok; dotnet build -c Release --no-restore → 0 warnings, 0 errors
+dotnet test → Core 313 passed (1 new), Web 202 passed (104 new: rules, pipeline, hosting and worker routes)
+node --test tests/web/*.test.mjs → 43 passed (12 new)
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+```
+
+- Live, scratch data folder, real JobStream and JobSearch, at 375 × 812 in the built-in browser (Chromium): rules saved before the first snapshot finished (no baseline ad entered the inbox); place picker, hours, title words; preview on the real cache (781 earlier Göteborg/Mölndal ads, 64 dropped by the title rule with sentences); save disabled after an edit until previewed again; save; re-run over 1 day took in 165 ads and fetched their details; triage and documents worker routes driven with curl (claim, rate, repeat → `unchanged`, folder path refused); review tab ordered by rating, deadline shown, gaps listed; skip, undo, prepare, papers ready, I applied; filtered out with the rule, "should have been kept" recorded; details dialog; storage sizes; export link (ZIP, single use, marks exported); clear plan; retention save and validation; clear logs; reset ad cache (server stopped, cache deleted on restart, new snapshot, the new cache was recognised and watching restarted from then, with no baseline ad entering the inbox; exit code 75 follows from the marker still being there at stop, but the code itself wasn’t observed).
+- Docker Desktop (WSL 2): image builds with locked restore; container in private mode is healthy, runs as uid 1654; a foreign Host gets 400, no token 401, another scope's token 403, the backup export downloads. Full snapshot 41,739 ads in 90 s, cache 182 MB; memory peak about 280 MiB without a limit, about 190 MiB with `--memory=256m` (not OOM-killed, settled near 100 MiB).
+- Found and fixed while testing: rules saved before the first snapshot would have fed the whole baseline as new; a re-run counted reworded reasons as changes; undo on a moved card failed in the page; the place button stretched in the rules form.
+- Not verified: a real tailnet (`tailscale serve` Host header, phone over HTTPS), Coolify, the CI workflow on GitHub (the new job hasn't run), Firefox and Safari, a real browser file download of the export (checked by fetching the ticket URL in the page), the documents lease expiring in real time (tested with a fake clock), arm64.
+
+Paused on 2026-12-10 at the user's request: the personal pipeline state will most likely move to Supabase (Postgres) and the phone interface be rebuilt in TypeScript.
+
+### Second round: Postgres, one interface, the data set (same branch, not deployed)
+
+Requested on 2026-12-10: pipeline state in self-hosted Supabase Postgres behind the C# server, one interface for phone and PC in TypeScript with Solid 2 and UI SDK, and the owner's decisions kept as a data set for tuning the rating. Details and the departures from AGENTS.md are in `docs/pipeline.md`.
+
+- Postgres-only store (Npgsql, parameterised SQL, no ORM) in a dedicated schema, numbered migrations under an advisory lock, `deploy/postgres-setup.sql` for the limited role; streamed export with manifest and checksums, restore into an empty schema only; acted-on ads kept for good, pruning only for ads never acted on.
+- Ratings with a required score, model label and preference version (every rating kept); hiding off by default, "no" or below a score, with a what-if over the ads sent to Prepare papers and a weekly check of hidden ads; versioned preference text sent with the triage claim together with balanced recent decisions; optional skip reasons; redo with a note delivered to the documents claim; dated application history with edit and remove, and a confirm-only "no reply" suggestion; the data set (JSON Lines) and activity report (CSV); status with last refresh and PC last seen.
+- `ui/` (Solid 2.0.5, UI SDK 0.1.0-beta.25, Vite, Vitest) served at `/app/` under the server's CSP with one Trusted Types policy; the old `inbox.html` removed; the main page's Inbox link opens `/app/`.
+- CI: `web-linux` runs the Web tests on Postgres 17 and 15 with a missing database a failure; a new `ui` job type-checks, tests and builds the interface; the image builds it in a Node stage.
+
+Validation on Windows 11, Postgres 17 and 15 in local containers:
+
+```text
+dotnet restore --locked-mode → ok; dotnet build -c Release → 0 warnings, 0 errors
+dotnet test (ARBETSWATCH_TEST_PG_REQUIRED=1) → Core 313 passed; Web 227 passed on Postgres 17 and 227 on Postgres 15
+ui: npm ci; npm run check → clean; npm test → 18 passed; npm run build → ok
+node --test tests/web/*.test.mjs → 32 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+docker build → ok (UI built in the Node stage; /app present, inbox.html absent)
+```
+
+- In the built-in browser (Chromium) at 375 × 812 against a trial schema with 30 ads rated over the worker API: prepare and undo from a row; skip with reasons and a note; redo with a note (back to waiting for papers); failed papers with Try again; "I applied", the applied date edited back 7 weeks, the "no reply" banner and its one-tap confirm; preferences saved as version 1; hiding below a score with the what-if (an undone prepare no longer counted, fixed and tested), Review shrinking and Lists → Hidden; the weekly check with both labels; rules: place picker, preview, save; storage: schema size, the Postgres-volume note, the three downloads (ZIP, JSON Lines, CSV with the edited date), clear plan. Markup in titles showed as text; no console errors on the final loads. The main page still renders and its Inbox link opens `/app/`.
+- Not verified: a running self-hosted Supabase (only plain Postgres containers), a real tailnet and phone over HTTPS, Firefox and Safari, the CI workflow on GitHub (the `ui` job and the Postgres matrix haven't run there), and a real browser file download (the downloads were fetched by script).
+
+### Third round: the interface as a website (same branch, not deployed)
+
+Requested on 2026-12-10: the owner found the tabbed interface plain and the rules scattered. `/app/` is now a website with a top bar (logo, menu with dropdowns, a drawer on phones), its own address for every screen, the filters split into pages with an overview and a preview-before-save step, and System/Light/Dark with six palettes each. No server behaviour, API or data model changed apart from the `/app/<path>` page fallback. Details in `docs/pipeline.md` under "The interface".
+
+```text
+dotnet build ArbetsWatch.slnx -c Debug → 0 warnings, 0 errors
+dotnet test (ARBETSWATCH_TEST_PG_REQUIRED=1, Postgres 17) → Core 313 passed; Web 245 passed
+ui: npm run check → clean; npm test → 44 passed; npm run contrast → 12 themes, 0 failing; npm run build → ok
+node --test tests/web/*.test.mjs → 33 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+git diff origin/main -- src/ArbetsWatch.Desktop → empty
+```
+
+- In the built-in browser (Chromium) against a copy of the trial ad cache on a fresh schema: first run with no rules (empty Review and the "no filters" banner) → Places (search, Göteborg + Mölndal + all of Halland) → Preview → Save → Re-run → 3,354 ads in Review → an ad opened from a pasted address → Prepare papers and Undo → Skip with a reason → I applied, with the event in its history. At 375 × 812 in Daylight, Ember and Sand; at 1280 × 800 in Daylight, Harbour, Night and Forest (dropdown menu, list beside the ad, theme menu, the saved theme applied on reload). Pager, Back and Forward, and every page in the menu rendered with no console errors.
+- Not verified: a screen reader, Firefox and Safari, a real phone, and Forward/Back across a page reload on the trial server (it needs a restart to get the fallback).
+- Then a "How it works" page at `/app/help` (menu, footer, and links from the Filters overview and the first-run notice), and one or two sentences with an example at the top of each filter page. A new rule test pins what the guide says about ads with missing information. UI tests 45 passed, Web rule tests 32 passed; looked at in the browser at 375 × 812 (Meadow) and 1280 × 800 (Plum), with anchors working from links and pasted addresses. Adding Help made the menu row 29 px too wide at 960 px, so the status chip shows only its dot from 960 to 1152 px.
+
+- Then filter templates (requested on 2026-12-10: example rules for jobs such as data science, C#, Python, data engineering, IT support, networking, warehouse work and cleaning). Sixteen templates in three groups under Filters → Templates, each a rules file without places and hours, loaded as unsaved changes into the usual Preview → Save. Every occupation ID is checked against a snapshot of JobTech taxonomy version 32, and every template passes the rules-file import check. An opt-in live run through the rule engine over the JobSearch ads of the last 30 days (all of Sweden, 2026-12-10) kept: data science 37, C#/.NET 143, Python 269, data engineering 26, IT support 251, networking 41, warehouse 674, driver 650, factory 399, construction 279, recycling 40, cleaner 626, kitchen 743, shop 811, care 1,771, caretaker 286. Tried end to end in the browser on a fresh schema: Warehouse worker at 1280 × 800 (first-run notice → Templates → Use → Places Göteborg → Preview → Save → Re-run 2 days: 287 ads, 4 warehouse ads in To review) and Python developer at 375 × 812 (the replace-or-add dialog → Replace → Preview 15 of 287 → Save → Re-run → Python ads in To review). No console errors. Found there: on a fresh install "Try it" had no ads to test on and showed "0 of 0", so it now says that plainly. Checks: .NET build 0 warnings; Core 313 passed; Web 248 passed, 1 skipped (the opt-in live report); UI 59 passed; static checks 33 passed; contrast 12 themes ok; format, secret scan and `git diff --check` clean; desktop diff empty.
+
+### Fourth round: several searches, and a preview that applies every rule (same branch, not deployed)
+
+Requested on 2026-12-10: "fix preview and make it apply multiple templates together to search for different jobs".
+The rules are now shared rules plus up to 20 named searches; an ad is kept when it passes the shared rules and any one
+search, and every search it fitted is stored and shown as a label, with a filter by search in the lists. Templates are
+ticked and added together, each as its own search. The preview now decides every ad of the period once with the same
+rule code as a save and re-run, on facts the server now keeps for every mirror ad (`ad_facet`), and states a range when
+some ads pass only on rules it couldn't check. Old rules (saved versions, rule files, scripts posting schema 1) read as
+the same shared rules plus "My search" and decide identically. Details in `docs/pipeline.md` under "Rules".
+
+```text
+dotnet build ArbetsWatch.slnx -c Debug → 0 warnings, 0 errors
+dotnet test (ARBETSWATCH_TEST_PG_REQUIRED=1, Postgres 17) → Core 316 passed; Web 279 passed, 1 skipped (the opt-in live template report)
+ui: npm run check → clean; npm test → 63 passed; npm run contrast → 12 themes, 0 failing; npm run build → ok
+node --test tests/web/frontend-rules.test.mjs tests/web/logic.test.mjs → 33 passed
+dotnet format --verify-no-changes → clean; scripts/check-secrets.ps1 → passed; git diff --check → clean
+git diff origin/main -- src/ArbetsWatch.Desktop → empty
+```
+
+- New tests: any search keeps an ad and every match is recorded; the "searches" drop with the nearest miss; shared
+  rules named first; unsure passes; search limits and validation; a schema 1 profile decides 12 hand-worked cases with
+  the same verdict and rule; a stored schema 1 version keeps deciding as before; recorded searches filter the lists and
+  reach the API and worker claim; preview kept equals save + re-run + details (`SearchTests`); facts captured from the
+  stream and forgotten on removal; old rules files and drafts read the same in the interface (`logic.test.ts`).
+- In the built-in browser against a copy of the earlier ad cache on a fresh database: the first start ran the one-off
+  snapshot (42,477 ads, facts for all of them, 82 s). At 1280 × 800: Places Göteborg → Templates, Python developer and
+  Warehouse worker ticked and added together → Preview: 50–275 of 2,351 ads in 30 days (225 Python passes unsure: their
+  text wasn't fetched), Python 225, Warehouse 50, drops named "matched none of your 2 searches" → Save → Re-run 2 days:
+  283 ads taken in, details fetched, 19 in To review: 15 labelled Python developer (all mention Python) and 4 labelled
+  Warehouse worker (none mentions Python); narrowing to Warehouse worker kept `?search=` in the address. A preview of the
+  saved rules over the same 2 days then gave exactly the re-run's result (19 kept: 15 + 4, 262 dropped, 2 reposts,
+  nothing unsure). At 375 × 812: overview, a search page, ticking a third template and its preview (then discarded),
+  To review and Filtered out. No console errors from the app.
+- Found and fixed there: the template tick boxes all had the same accessible name ("Choose"), now "Choose <template>";
+  the kept range wrapped over two lines in the phone's stat box; when every search fails on its first rule the reason
+  called the first search "Nearest", now "For example".
+- Not verified: the migration on the trial server's own database with its saved rules (tested on fresh schemas and by
+  storing a schema 1 version directly), Firefox and Safari, a screen reader.
+
+- Then, on 2026-12-11, bringing ads in. In the trial the owner saved eleven searches and found To review empty: saving
+  applied only to new ads, the numbers seen were the preview's, and a separate Re-run was needed. Now saving brings in
+  the previewed days by default ("Also bring in ads from the last 30 days", with the preview's count as the estimate)
+  and lands in To review. There a panel shows "120 of 275 likely matches read", and the list fills by itself as the
+  texts are read. The likely matches (by the mirror's facts) are read first, and every ad is still decided on its own
+  details. To review no longer lists ads still waiting for their details. Empty, To review says which case it is: no
+  filters; ads being read; filters saved but nothing brought in, with a bring-in button; or all caught up. An open ad
+  shows its text under "About the job", right after "Why it is here". While the text is being fetched the ad says so,
+  hurries it and fills it in. The preview and the guide say a preview only counts.
+  Checks: .NET build 0 warnings; Core 316 passed; Web 282 passed, 1 skipped; UI 71 passed; static checks 33
+  passed; contrast 12 themes ok; format and `git diff --check` clean; desktop diff empty. In the built-in browser, on a
+  fresh schema twice (1280 × 800, then 375 × 812): Places Göteborg → Python developer + Warehouse worker → preview
+  49–265 kept → "Save and bring in ads" (30 days) → To review in 2–4 s with "0 of 270 likely matches read" → about 25 ads
+  within 25 s, both searches' labels, no refresh → an ad's 6,000-character text under About the job → an ad at the back
+  of the queue opened directly: "Fetching the ad text…", filled in after 10 s. No console errors.
+  Not verified: the trial server itself, Firefox and Safari, a screen reader, a bring-in running for hours across all of
+  Sweden.
+
+- Then, on 2026-12-11, English. With `ARBETSWATCH_DEEPL_KEY` set, the pipeline's lists show titles in English and an
+  opened ad's text is translated from Swedish by DeepL, with the same client and key as the title translation. The ad
+  view has a switch, English / Swedish (original), kept on the device and applied to the list titles too, and a
+  "Translated by DeepL" note. Descriptions are sent line by line (so paragraphs and list markers survive) and only when
+  an ad is opened. Every text is cached in Postgres by its SHA-256 (migration 4), so nothing is sent twice and an
+  edited ad sends only its changed lines. English text is recognised cheaply and not sent. A used-up quota or a failure
+  shows the Swedish with a one-line note. Settings → English: Off, Titles only, Titles and descriptions, and DeepL's
+  usage this month. Without a key the switch is absent and the setting says the key is missing. The rating script still
+  gets the Swedish.
+  Checks: .NET build 0 warnings; Core 316 passed; Web 300 passed, 1 skipped (new: TranslationTests with a fake DeepL:
+  cache hit, edited text, English skipped, quota and failures, the key in no answer or log, the three modes, no key);
+  UI 80 passed; static checks 33 passed; contrast ok; format, secret scan and `git diff --check` clean; desktop diff
+  empty. In the built-in browser with a scratch harness (the real app and pipeline with a fake DeepL), at 1280 × 800
+  and 375 × 812: English titles in To review; an opened ad shows the Swedish with "Translating to English…", then the
+  English; the switch goes to Swedish (title, text and list) and back without a new DeepL call; an English ad says so;
+  Settings → English shows the choices and usage.
+  Not verified: a live DeepL call (no key here), the trial server, real DeepL output on list formatting.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.

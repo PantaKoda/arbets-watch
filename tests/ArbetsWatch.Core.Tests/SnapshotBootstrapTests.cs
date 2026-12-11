@@ -147,6 +147,18 @@ public sealed class SnapshotBootstrapTests
     }
 
     [Fact]
+    public void A_host_can_ask_for_one_snapshot_after_an_instant()
+    {
+        var now = _time.GetUtcNow();
+        var engine = new SyncEngine(new TempStore().Store, _stream, new RequestGate(_time, TimeSpan.Zero), _time,
+            new SyncOptions { SnapshotDueBefore = now.AddHours(-1) }, NullLogger<SyncEngine>.Instance);
+        var state = new Storage.SyncState(now, now, now.AddHours(-2), true, Time.SwedishTime.AdapterVersion);
+
+        Assert.Equal("requested by the host", engine.SnapshotReason(state));
+        Assert.Null(engine.SnapshotReason(state with { LastSnapshotUtc = now.AddHours(-1) }));
+    }
+
+    [Fact]
     public async Task Snapshot_reasons_follow_the_policy()
     {
         using var temp = new TempStore();

@@ -1,7 +1,8 @@
 name: CI
 
 # Pull requests and pushes to main are built and tested. Required checks: build-test-windows,
-# core-tests-linux, format. No job calls the live JobTech APIs.
+# core-tests-linux, format. web-linux covers the hosted web server and ui its phone interface; no job calls the live
+# JobTech APIs.
 on:
   push:
     branches: [main]
@@ -33,6 +34,11 @@ jobs:
       - run: dotnet restore ArbetsWatch.slnx --locked-mode
       - run: dotnet build ArbetsWatch.slnx --configuration Release --no-restore
       - run: dotnet test ArbetsWatch.slnx --configuration Release --no-build --no-restore --logger trx --results-directory artifacts/test-results
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Web frontend tests (Node's built-in runner, no npm packages)
+        run: node --test "tests/web/*.test.mjs"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -70,6 +76,83 @@ jobs:
           name: test-results-linux
           path: artifacts/test-results
           if-no-files-found: warn
+
+  web-linux:
+    # The web server is hosted on Linux (docs/pipeline.md): its tests, the frontend tests and the container build run
+    # there too. The image is built only, never pushed; no job here has registry credentials.
+    # The pipeline's state lives in Postgres: its tests run against a real one, on both major versions self-hosted
+    # Supabase ships (17 by default, 15 on installs not yet upgraded). ARBETSWATCH_TEST_PG_REQUIRED makes a missing
+    # database a failure here, never a skip. The rest of the job runs once, on 17.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: '17'
+            image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+          - postgres: '15'
+            image: postgres:15-alpine@sha256:4d19eae3dfa404d597863062ea78fcf2874839e43ea13b5e04716d57aa081c2c
+    name: web-linux (postgres ${{ matrix.postgres }})
+    services:
+      postgres:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: arbetswatch_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ARBETSWATCH_TEST_PG: Host=127.0.0.1;Port=5432;Database=arbetswatch_ci;Username=postgres;Password=ci-only-password
+      ARBETSWATCH_TEST_PG_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/ArbetsWatch.Web.Tests/ArbetsWatch.Web.Tests.csproj --locked-mode
+      - run: dotnet build tests/ArbetsWatch.Web.Tests/ArbetsWatch.Web.Tests.csproj --configuration Release --no-restore
+      - run: dotnet test tests/ArbetsWatch.Web.Tests/ArbetsWatch.Web.Tests.csproj --configuration Release --no-build --no-restore --logger trx --results-directory artifacts/test-results
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.postgres == '17'
+        with:
+          node-version: '24'
+      - name: Web frontend tests
+        if: matrix.postgres == '17'
+        run: node --test "tests/web/*.test.mjs"
+      - name: Build the container image (not pushed)
+        if: matrix.postgres == '17'
+        run: docker build --tag arbetswatch-web:ci .
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-web-linux-postgres-${{ matrix.postgres }}
+          path: artifacts/test-results
+          if-no-files-found: warn
+
+  ui:
+    # The phone interface (ui/, Solid 2 + UI SDK, built by Vite into the web server's wwwroot/app): type check, unit
+    # and component tests, production build. The container build in web-linux builds it again inside the image.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
 
   format:
     runs-on: windows-latest

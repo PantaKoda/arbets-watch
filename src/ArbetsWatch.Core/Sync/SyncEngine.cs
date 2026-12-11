@@ -30,6 +30,12 @@ public sealed record SyncOptions
 
     /// <summary>Snapshot ads are staged in transactions of this many rows.</summary>
     public int SnapshotChunkSize { get; init; } = 2000;
+
+    /// <summary>
+    /// When set, a snapshot is due until one has started at or after this instant: a host that begins keeping more of
+    /// each record asks for one full pass. Null (the default) adds no snapshot.
+    /// </summary>
+    public DateTimeOffset? SnapshotDueBefore { get; init; }
 }
 
 public enum SyncKind
@@ -95,6 +101,11 @@ public sealed class SyncEngine(
         if (sync.LastSnapshotUtc is null || now - sync.LastSnapshotUtc > options.ReconcileEvery)
         {
             return "weekly reconciliation";
+        }
+
+        if (options.SnapshotDueBefore is { } due && sync.LastSnapshotUtc < due)
+        {
+            return "requested by the host";
         }
 
         return null;

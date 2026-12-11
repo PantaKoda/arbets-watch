@@ -1,0 +1,2133 @@
+{
+  "taxonomyVersion": 32,
+  "source": "https://taxonomy.api.jobtechdev.se/v1/taxonomy/graphql",
+  "generatedUtc": "2026-12-10T20:39:16.059Z",
+  "fields": [
+    {
+      "id": "X82t_awd_Qyc",
+      "label": "Administration, ekonomi, juridik",
+      "groups": [
+        {
+          "id": "jv1x_tpK_32p",
+          "label": "Statistiker",
+          "ssyk": "2122"
+        },
+        {
+          "id": "GMDo_DVo_Yzh",
+          "label": "Lantmätare",
+          "ssyk": "2164"
+        },
+        {
+          "id": "cRmd_536_pT1",
+          "label": "Revisorer m.fl.",
+          "ssyk": "2411"
+        },
+        {
+          "id": "Uw4n_UB2_RCW",
+          "label": "Controller",
+          "ssyk": "2412"
+        },
+        {
+          "id": "pTr9_RBT_9ur",
+          "label": "Finansanalytiker och investeringsrådgivare m.fl.",
+          "ssyk": "2413"
+        },
+        {
+          "id": "Bbkh_nrm_2J8",
+          "label": "Traders och fondförvaltare",
+          "ssyk": "2414"
+        },
+        {
+          "id": "WZCM_nfS_eAk",
+          "label": "Nationalekonomer och makroanalytiker m.fl.",
+          "ssyk": "2415"
+        },
+        {
+          "id": "Y6yY_SuR_hVh",
+          "label": "Övriga ekonomer",
+          "ssyk": "2419"
+        },
+        {
+          "id": "Qo7p_wjf_gtv",
+          "label": "Lednings- och organisationsutvecklare",
+          "ssyk": "2421"
+        },
+        {
+          "id": "vPP6_rsw_dck",
+          "label": "Planerare och utredare m.fl.",
+          "ssyk": "2422"
+        },
+        {
+          "id": "bjqk_F3A_5Hk",
+          "label": "Personal- och HR-specialister",
+          "ssyk": "2423"
+        },
+        {
+          "id": "k1Nx_auG_sNh",
+          "label": "Informatörer, kommunikatörer och PR-specialister",
+          "ssyk": "2432"
+        },
+        {
+          "id": "q8wL_kdi_WaW",
+          "label": "Advokater",
+          "ssyk": "2611"
+        },
+        {
+          "id": "qsJJ_EYo_fzA",
+          "label": "Domare",
+          "ssyk": "2612"
+        },
+        {
+          "id": "6aak_8eh_iwT",
+          "label": "Åklagare",
+          "ssyk": "2613"
+        },
+        {
+          "id": "DZVN_v5g_Fco",
+          "label": "Affärs- och företagsjurister",
+          "ssyk": "2614"
+        },
+        {
+          "id": "JfYV_ZGg_6rm",
+          "label": "Förvaltnings- och organisationsjurister",
+          "ssyk": "2615"
+        },
+        {
+          "id": "br6a_VVS_V3y",
+          "label": "Övriga jurister",
+          "ssyk": "2619"
+        },
+        {
+          "id": "sXgV_QFg_vpb",
+          "label": "Arkeologer och specialister inom humaniora m.m.",
+          "ssyk": "2623"
+        },
+        {
+          "id": "aQpg_E2T_cWq",
+          "label": "Mäklare inom finans",
+          "ssyk": "3311"
+        },
+        {
+          "id": "FfMN_Bw1_qYR",
+          "label": "Banktjänstemän",
+          "ssyk": "3312"
+        },
+        {
+          "id": "q81z_3oD_1qu",
+          "label": "Redovisningsekonomer",
+          "ssyk": "3313"
+        },
+        {
+          "id": "Ru4W_zn2_LEz",
+          "label": "Skadereglerare och värderare",
+          "ssyk": "3314"
+        },
+        {
+          "id": "9dLz_BCK_oDA",
+          "label": "Försäkringssäljare och försäkringsrådgivare",
+          "ssyk": "3321"
+        },
+        {
+          "id": "fsnw_ZCu_v2U",
+          "label": "Arbetsförmedlare",
+          "ssyk": "3333"
+        },
+        {
+          "id": "H2Zj_eL9_x28",
+          "label": "Gruppledare för kontorspersonal",
+          "ssyk": "3341"
+        },
+        {
+          "id": "zKvJ_GnC_Szx",
+          "label": "Domstols- och juristsekreterare m.fl.",
+          "ssyk": "3342"
+        },
+        {
+          "id": "vCAb_uuo_ek5",
+          "label": "Chefssekreterare och VD-assistenter m.fl.",
+          "ssyk": "3343"
+        },
+        {
+          "id": "4W6S_1kA_nrv",
+          "label": "Skattehandläggare",
+          "ssyk": "3352"
+        },
+        {
+          "id": "ZQiZ_6Kd_D3a",
+          "label": "Socialförsäkringshandläggare",
+          "ssyk": "3353"
+        },
+        {
+          "id": "oEmP_NC1_sXE",
+          "label": "Övriga handläggare",
+          "ssyk": "3359"
+        },
+        {
+          "id": "ij8k_EwC_zyB",
+          "label": "Ekonomiassistenter m.fl.",
+          "ssyk": "4111"
+        },
+        {
+          "id": "L7eh_ihX_vM5",
+          "label": "Löne- och personaladministratörer",
+          "ssyk": "4112"
+        },
+        {
+          "id": "MGk3_LvL_AU2",
+          "label": "Backofficepersonal m.fl.",
+          "ssyk": "4113"
+        },
+        {
+          "id": "ZQTR_hVC_QhJ",
+          "label": "Skolassistenter m.fl.",
+          "ssyk": "4116"
+        },
+        {
+          "id": "2kLc_pto_DpV",
+          "label": "Medicinska sekreterare, vårdadministratörer m.fl.",
+          "ssyk": "4117"
+        },
+        {
+          "id": "eQ4M_CNm_ozj",
+          "label": "Övriga kontorsassistenter och sekreterare",
+          "ssyk": "4119"
+        },
+        {
+          "id": "JAFv_ZaP_tDG",
+          "label": "Inkasserare och pantlånare m.fl.",
+          "ssyk": "4212"
+        },
+        {
+          "id": "pwRH_MT1_8nR",
+          "label": "Kundtjänstpersonal",
+          "ssyk": "4222"
+        },
+        {
+          "id": "4aPu_2nd_8X6",
+          "label": "Telefonister",
+          "ssyk": "4223"
+        },
+        {
+          "id": "ByrL_ANp_UwV",
+          "label": "Kontorsreceptionister",
+          "ssyk": "4225"
+        },
+        {
+          "id": "TQkt_eeK_eNp",
+          "label": "Arkiv- och biblioteksassistenter m.fl.",
+          "ssyk": "4410"
+        }
+      ]
+    },
+    {
+      "id": "j7Cq_ZJe_GkT",
+      "label": "Bygg och anläggning",
+      "groups": [
+        {
+          "id": "XeBP_nMe_pXx",
+          "label": "Civilingenjörsyrken inom bygg och anläggning",
+          "ssyk": "2142"
+        },
+        {
+          "id": "thZP_oR7_WrY",
+          "label": "Ingenjörer och tekniker inom bygg och anläggning",
+          "ssyk": "3112"
+        },
+        {
+          "id": "w6ud_quG_dgh",
+          "label": "Arbetsledare inom bygg, anläggning och gruva",
+          "ssyk": "3121"
+        },
+        {
+          "id": "9mJN_VwW_Xjg",
+          "label": "Träarbetare, snickare m.fl.",
+          "ssyk": "7111"
+        },
+        {
+          "id": "NnB3_eWH_auo",
+          "label": "Murare m.fl.",
+          "ssyk": "7112"
+        },
+        {
+          "id": "q2Ge_zrQ_zJb",
+          "label": "Betongarbetare",
+          "ssyk": "7113"
+        },
+        {
+          "id": "bZ4J_riZ_zK6",
+          "label": "Anläggningsarbetare",
+          "ssyk": "7114"
+        },
+        {
+          "id": "DPPw_4wa_AsH",
+          "label": "Anläggningsdykare",
+          "ssyk": "7115"
+        },
+        {
+          "id": "Y4j1_P17_wVA",
+          "label": "Ställningsbyggare",
+          "ssyk": "7116"
+        },
+        {
+          "id": "AD3U_cFH_rbe",
+          "label": "Övriga byggnads- och anläggningsarbetare",
+          "ssyk": "7119"
+        },
+        {
+          "id": "3g5x_Tm7_8QH",
+          "label": "Takmontörer",
+          "ssyk": "7121"
+        },
+        {
+          "id": "V79C_DD2_3Gj",
+          "label": "Golvläggare",
+          "ssyk": "7122"
+        },
+        {
+          "id": "cGxX_R9c_kW1",
+          "label": "Isoleringsmontörer",
+          "ssyk": "7123"
+        },
+        {
+          "id": "fLKb_bJ3_69p",
+          "label": "VVS-montörer m.fl.",
+          "ssyk": "7125"
+        },
+        {
+          "id": "3UzE_P8A_9sS",
+          "label": "Kyl- och värmepumpstekniker m.fl.",
+          "ssyk": "7126"
+        },
+        {
+          "id": "QKvX_v7r_PNL",
+          "label": "Målare",
+          "ssyk": "7131"
+        },
+        {
+          "id": "bXfo_4hb_SXx",
+          "label": "Byggnads- och ventilationsplåtslagare",
+          "ssyk": "7213"
+        },
+        {
+          "id": "f71c_gjL_RDq",
+          "label": "Gruv- och stenbrottsarbetare",
+          "ssyk": "8111"
+        },
+        {
+          "id": "7zKm_4NW_eey",
+          "label": "Brunnsborrare m.fl.",
+          "ssyk": "8113"
+        },
+        {
+          "id": "3ZtN_hhA_SM7",
+          "label": "Anläggningsmaskinförare m.fl.",
+          "ssyk": "8342"
+        },
+        {
+          "id": "XYzP_5Tn_7Ep",
+          "label": "Kranförare m.fl.",
+          "ssyk": "8343"
+        },
+        {
+          "id": "iHrC_aRv_fVm",
+          "label": "Grovarbetare inom bygg och anläggning",
+          "ssyk": "9310"
+        }
+      ]
+    },
+    {
+      "id": "bh3H_Y3h_5eD",
+      "label": "Chefer och verksamhetsledare",
+      "groups": [
+        {
+          "id": "qVHD_Hj5_PXh",
+          "label": "Politiker",
+          "ssyk": "1111"
+        },
+        {
+          "id": "ddGt_fEH_432",
+          "label": "General-, landstings- och kommundirektörer m.fl.",
+          "ssyk": "1112"
+        },
+        {
+          "id": "ajwx_FvL_YuY",
+          "label": "Chefstjänstemän i intresseorganisationer",
+          "ssyk": "1113"
+        },
+        {
+          "id": "3i4a_Ufc_qpp",
+          "label": "Verkställande direktörer m.fl.",
+          "ssyk": "1120"
+        },
+        {
+          "id": "mZsb_A1K_Gec",
+          "label": "Ekonomi- och finanschefer",
+          "ssyk": "1210"
+        },
+        {
+          "id": "mNoS_AN5_drn",
+          "label": "Personal- och HR-chefer",
+          "ssyk": "1220"
+        },
+        {
+          "id": "X1Ac_Y9P_PJo",
+          "label": "Förvaltnings- och planeringschefer",
+          "ssyk": "1230"
+        },
+        {
+          "id": "mpuA_s56_Hsy",
+          "label": "Informations-, kommunikations- och PR-chefer",
+          "ssyk": "1240"
+        },
+        {
+          "id": "Pz9M_srJ_Lc9",
+          "label": "Försäljnings- och marknadschefer",
+          "ssyk": "1250"
+        },
+        {
+          "id": "uxst_tkg_zDh",
+          "label": "Övriga administrations- och servicechefer",
+          "ssyk": "1290"
+        },
+        {
+          "id": "eWiB_mGP_MjE",
+          "label": "IT-chefer",
+          "ssyk": "1310"
+        },
+        {
+          "id": "nNxJ_YWy_vR2",
+          "label": "Inköps-, logistik- och transportchefer",
+          "ssyk": "1320"
+        },
+        {
+          "id": "QG4f_MCh_vND",
+          "label": "Forsknings- och utvecklingschefer",
+          "ssyk": "1330"
+        },
+        {
+          "id": "8SPu_K1k_5qR",
+          "label": "Chefer inom arkitekt- och ingenjörsverksamhet",
+          "ssyk": "1340"
+        },
+        {
+          "id": "4GAs_rKs_2Ne",
+          "label": "Fastighets- och förvaltningschefer",
+          "ssyk": "1350"
+        },
+        {
+          "id": "7mn2_kA9_ftp",
+          "label": "Driftchefer inom bygg, anläggning och gruva",
+          "ssyk": "1360"
+        },
+        {
+          "id": "pf1K_PTz_frm",
+          "label": "Produktionschefer inom tillverkning",
+          "ssyk": "1370"
+        },
+        {
+          "id": "9QMD_sZ3_ZjX",
+          "label": "Förvaltare inom skogsbruk och lantbruk m.fl.",
+          "ssyk": "1380"
+        },
+        {
+          "id": "z8di_AqX_GBr",
+          "label": "Chefer inom grund- och gymnasieskola samt vuxenutbildning",
+          "ssyk": "1410"
+        },
+        {
+          "id": "1uau_t1u_rDL",
+          "label": "Chefer inom förskoleverksamhet",
+          "ssyk": "1420"
+        },
+        {
+          "id": "g6eC_Fwu_B3J",
+          "label": "Övriga chefer inom utbildning",
+          "ssyk": "1490"
+        },
+        {
+          "id": "womV_SEj_CAH",
+          "label": "Chefer inom hälso- och sjukvård",
+          "ssyk": "1510"
+        },
+        {
+          "id": "NxXz_fBh_w7j",
+          "label": "Chefer inom socialt och kurativt arbete",
+          "ssyk": "1520"
+        },
+        {
+          "id": "coyZ_Cyv_Srw",
+          "label": "Chefer inom äldreomsorg",
+          "ssyk": "1530"
+        },
+        {
+          "id": "x9mo_1VH_Rps",
+          "label": "Chefer och ledare inom trossamfund",
+          "ssyk": "1540"
+        },
+        {
+          "id": "sWzF_6pd_Y6L",
+          "label": "Övriga chefer inom samhällsservice",
+          "ssyk": "1590"
+        },
+        {
+          "id": "9Mn4_PNA_7Yz",
+          "label": "Chefer inom bank, finans och försäkring",
+          "ssyk": "1610"
+        },
+        {
+          "id": "eX3C_MtJ_nPA",
+          "label": "Hotell- och konferenschefer",
+          "ssyk": "1710"
+        },
+        {
+          "id": "hZLv_S5f_jo2",
+          "label": "Restaurang- och kökschefer",
+          "ssyk": "1720"
+        },
+        {
+          "id": "Fu4x_7KG_YgC",
+          "label": "Chefer inom handel",
+          "ssyk": "1730"
+        },
+        {
+          "id": "wby2_mwq_fWV",
+          "label": "Chefer inom friskvård, sport och fritid",
+          "ssyk": "1740"
+        },
+        {
+          "id": "NQTS_fou_E6u",
+          "label": "Övriga chefer inom övrig servicenäring",
+          "ssyk": "1790"
+        }
+      ]
+    },
+    {
+      "id": "apaJ_2ja_LuF",
+      "label": "Data/IT",
+      "groups": [
+        {
+          "id": "UXKZ_3zZ_ipB",
+          "label": "Systemanalytiker och IT-arkitekter m.fl.",
+          "ssyk": "2511"
+        },
+        {
+          "id": "DJh5_yyF_hEM",
+          "label": "Mjukvaru- och systemutvecklare m.fl.",
+          "ssyk": "2512"
+        },
+        {
+          "id": "Q5DF_juj_8do",
+          "label": "Utvecklare inom spel och digitala media",
+          "ssyk": "2513"
+        },
+        {
+          "id": "D9SL_mtn_vGM",
+          "label": "Systemtestare och testledare",
+          "ssyk": "2514"
+        },
+        {
+          "id": "cBBa_ngH_fCx",
+          "label": "Systemförvaltare m.fl.",
+          "ssyk": "2515"
+        },
+        {
+          "id": "BAeH_eg8_T2d",
+          "label": "IT-säkerhetsspecialister",
+          "ssyk": "2516"
+        },
+        {
+          "id": "UxT1_tPF_Kbg",
+          "label": "Övriga IT-specialister",
+          "ssyk": "2519"
+        },
+        {
+          "id": "13md_uyV_BNG",
+          "label": "Drifttekniker, IT",
+          "ssyk": "3511"
+        },
+        {
+          "id": "hmaC_cfi_UKg",
+          "label": "Supporttekniker, IT",
+          "ssyk": "3512"
+        },
+        {
+          "id": "MYAz_x9m_2LJ",
+          "label": "Systemadministratörer",
+          "ssyk": "3513"
+        },
+        {
+          "id": "VCpu_5EN_bBt",
+          "label": "Nätverks- och systemtekniker m.fl.",
+          "ssyk": "3514"
+        },
+        {
+          "id": "Fv7d_YhP_YmS",
+          "label": "Webbmaster och webbadministratörer",
+          "ssyk": "3515"
+        }
+      ]
+    },
+    {
+      "id": "RPTn_bxG_ExZ",
+      "label": "Försäljning, inköp, marknadsföring",
+      "groups": [
+        {
+          "id": "WX67_Pfb_WMN",
+          "label": "Marknadsanalytiker och marknadsförare m.fl.",
+          "ssyk": "2431"
+        },
+        {
+          "id": "oXSW_fbY_XrY",
+          "label": "Företagssäljare",
+          "ssyk": "3322"
+        },
+        {
+          "id": "85cq_6uK_4cK",
+          "label": "Inköpare och upphandlare",
+          "ssyk": "3323"
+        },
+        {
+          "id": "8A1f_sxQ_adT",
+          "label": "Ordersamordnare m.fl.",
+          "ssyk": "3324"
+        },
+        {
+          "id": "AuTi_FEo_j3R",
+          "label": "Speditörer och transportmäklare",
+          "ssyk": "3331"
+        },
+        {
+          "id": "48KE_fDE_ryL",
+          "label": "Evenemangs- och reseproducenter m.fl.",
+          "ssyk": "3332"
+        },
+        {
+          "id": "Fghp_zje_WA8",
+          "label": "Fastighetsmäklare",
+          "ssyk": "3334"
+        },
+        {
+          "id": "dUuh_wwa_FGj",
+          "label": "Övriga förmedlare",
+          "ssyk": "3339"
+        },
+        {
+          "id": "p16X_44f_rwZ",
+          "label": "Marknads- och försäljningsassistenter",
+          "ssyk": "4114"
+        },
+        {
+          "id": "iWcY_mko_rq2",
+          "label": "Inköps- och orderassistenter",
+          "ssyk": "4115"
+        },
+        {
+          "id": "fdLf_oPp_wVw",
+          "label": "Resesäljare och trafikassistenter m.fl.",
+          "ssyk": "4221"
+        },
+        {
+          "id": "83wV_GJa_vMd",
+          "label": "Marknadsundersökare och intervjuare",
+          "ssyk": "4226"
+        },
+        {
+          "id": "A6X3_efC_VNy",
+          "label": "Guider och reseledare",
+          "ssyk": "5113"
+        },
+        {
+          "id": "Fp7x_Yqt_bx9",
+          "label": "Säljande butikschefer och avdelningschefer i butik",
+          "ssyk": "5221"
+        },
+        {
+          "id": "s1Qk_o98_2o1",
+          "label": "Butikssäljare, dagligvaror",
+          "ssyk": "5222"
+        },
+        {
+          "id": "YKL2_FCB_1yr",
+          "label": "Butikssäljare, fackhandel",
+          "ssyk": "5223"
+        },
+        {
+          "id": "AQrL_tTu_Wbg",
+          "label": "Optikerassistenter",
+          "ssyk": "5224"
+        },
+        {
+          "id": "JnTF_wXr_6Eh",
+          "label": "Bensinstationspersonal",
+          "ssyk": "5225"
+        },
+        {
+          "id": "M47D_MU2_dhS",
+          "label": "Uthyrare",
+          "ssyk": "5226"
+        },
+        {
+          "id": "41Az_ioZ_rmH",
+          "label": "Apotekstekniker",
+          "ssyk": "5227"
+        },
+        {
+          "id": "WNVp_RYe_zLX",
+          "label": "Kassapersonal m.fl.",
+          "ssyk": "5230"
+        },
+        {
+          "id": "NCeZ_rSk_B4D",
+          "label": "Eventsäljare och butiksdemonstratörer m.fl.",
+          "ssyk": "5241"
+        },
+        {
+          "id": "PxXc_16t_oZo",
+          "label": "Telefonförsäljare m.fl.",
+          "ssyk": "5242"
+        },
+        {
+          "id": "xyW2_toA_Skh",
+          "label": "Torg- och marknadsförsäljare m.fl.",
+          "ssyk": "9520"
+        }
+      ]
+    },
+    {
+      "id": "PaxQ_o1G_wWH",
+      "label": "Hantverk",
+      "groups": [
+        {
+          "id": "J17g_Q2a_2u1",
+          "label": "Glastekniker",
+          "ssyk": "7124"
+        },
+        {
+          "id": "J9Vz_JxJ_Bji",
+          "label": "Gjutare",
+          "ssyk": "7211"
+        },
+        {
+          "id": "q8Ho_3Xw_sHq",
+          "label": "Smeder",
+          "ssyk": "7221"
+        },
+        {
+          "id": "e6nk_AGp_y28",
+          "label": "Finmekaniker",
+          "ssyk": "7311"
+        },
+        {
+          "id": "nwSm_phw_sPo",
+          "label": "Guld- och silversmeder",
+          "ssyk": "7312"
+        },
+        {
+          "id": "aKdV_u7V_R5j",
+          "label": "Musikinstrumentmakare och övriga konsthantverkare",
+          "ssyk": "7319"
+        },
+        {
+          "id": "v7W3_cLQ_q2S",
+          "label": "Manuella ytbehandlare, trä",
+          "ssyk": "7521"
+        },
+        {
+          "id": "1Nwn_GYH_wkH",
+          "label": "Fin-, inrednings- och möbelsnickare",
+          "ssyk": "7522"
+        },
+        {
+          "id": "mwVN_oEH_g9k",
+          "label": "Skräddare och ateljésömmerskor m.fl.",
+          "ssyk": "7531"
+        },
+        {
+          "id": "UZBj_yDX_Ctp",
+          "label": "Sömmare",
+          "ssyk": "7532"
+        },
+        {
+          "id": "vhUJ_LyD_XWc",
+          "label": "Tapetserare",
+          "ssyk": "7533"
+        },
+        {
+          "id": "vJQk_YvC_XB7",
+          "label": "Läderhantverkare och skomakare",
+          "ssyk": "7534"
+        },
+        {
+          "id": "5qT8_z9d_8rw",
+          "label": "Bagare och konditorer",
+          "ssyk": "7612"
+        }
+      ]
+    },
+    {
+      "id": "ScKy_FHB_7wT",
+      "label": "Hotell, restaurang, storhushåll",
+      "groups": [
+        {
+          "id": "XGyi_i4B_ME7",
+          "label": "Köksmästare och souschefer",
+          "ssyk": "3451"
+        },
+        {
+          "id": "h324_DPT_7Tw",
+          "label": "Storhushållsföreståndare",
+          "ssyk": "3452"
+        },
+        {
+          "id": "YHwG_fk2_MDL",
+          "label": "Croupierer och oddssättare m.fl.",
+          "ssyk": "4211"
+        },
+        {
+          "id": "bYde_Frc_xcB",
+          "label": "Hotellreceptionister m.fl.",
+          "ssyk": "4224"
+        },
+        {
+          "id": "BStc_SJh_DKG",
+          "label": "Kockar och kallskänkor",
+          "ssyk": "5120"
+        },
+        {
+          "id": "UjoW_meY_Zwt",
+          "label": "Hovmästare och servitörer",
+          "ssyk": "5131"
+        },
+        {
+          "id": "XFXX_Jq9_Y2a",
+          "label": "Bartendrar",
+          "ssyk": "5132"
+        },
+        {
+          "id": "a8gg_ktU_w8V",
+          "label": "Pizzabagare m.fl.",
+          "ssyk": "9411"
+        },
+        {
+          "id": "tPox_ie4_X9X",
+          "label": "Restaurang- och köksbiträden m.fl.",
+          "ssyk": "9412"
+        },
+        {
+          "id": "1wqU_Jhj_amb",
+          "label": "Kafé- och konditoribiträden",
+          "ssyk": "9413"
+        }
+      ]
+    },
+    {
+      "id": "NYW6_mP6_vwf",
+      "label": "Hälso- och sjukvård",
+      "groups": [
+        {
+          "id": "nu7c_QuB_KVQ",
+          "label": "Specialistläkare",
+          "ssyk": "2211"
+        },
+        {
+          "id": "seu9_VoQ_VNo",
+          "label": "ST-läkare",
+          "ssyk": "2212"
+        },
+        {
+          "id": "ek9W_qqp_XpF",
+          "label": "AT-läkare",
+          "ssyk": "2213"
+        },
+        {
+          "id": "gXqW_s5Q_ZjN",
+          "label": "Övriga läkare",
+          "ssyk": "2219"
+        },
+        {
+          "id": "Z8ci_bBE_tmx",
+          "label": "Grundutbildade sjuksköterskor",
+          "ssyk": "2221"
+        },
+        {
+          "id": "7XXd_4St_nit",
+          "label": "Barnmorskor",
+          "ssyk": "2222"
+        },
+        {
+          "id": "nrVt_xUL_KdQ",
+          "label": "Anestesisjuksköterskor",
+          "ssyk": "2223"
+        },
+        {
+          "id": "oj4c_P4b_cja",
+          "label": "Distriktssköterskor",
+          "ssyk": "2224"
+        },
+        {
+          "id": "bEDv_SL7_VrL",
+          "label": "Psykiatrisjuksköterskor",
+          "ssyk": "2225"
+        },
+        {
+          "id": "PHJN_fva_yxs",
+          "label": "Ambulanssjuksköterskor m.fl.",
+          "ssyk": "2226"
+        },
+        {
+          "id": "6eAB_cbY_i9T",
+          "label": "Geriatriksjuksköterskor",
+          "ssyk": "2227"
+        },
+        {
+          "id": "dyWo_sDb_MLQ",
+          "label": "Intensivvårdssjuksköterskor",
+          "ssyk": "2228"
+        },
+        {
+          "id": "cuaN_Rj5_YCc",
+          "label": "Operationssjuksköterskor",
+          "ssyk": "2231"
+        },
+        {
+          "id": "NFUg_y9y_1TY",
+          "label": "Barnsjuksköterskor",
+          "ssyk": "2232"
+        },
+        {
+          "id": "Bywn_Doc_3VF",
+          "label": "Skolsköterskor",
+          "ssyk": "2233"
+        },
+        {
+          "id": "6Fu3_qQA_9DK",
+          "label": "Företagssköterskor",
+          "ssyk": "2234"
+        },
+        {
+          "id": "1tGC_fXC_mxX",
+          "label": "Röntgensjuksköterskor",
+          "ssyk": "2235"
+        },
+        {
+          "id": "6zAR_EHM_Kwj",
+          "label": "Övriga specialistsjuksköterskor",
+          "ssyk": "2239"
+        },
+        {
+          "id": "VYeq_GDF_a2g",
+          "label": "Psykologer",
+          "ssyk": "2241"
+        },
+        {
+          "id": "UUQi_UJ5_MSb",
+          "label": "Psykoterapeuter",
+          "ssyk": "2242"
+        },
+        {
+          "id": "WL4E_r4b_ek4",
+          "label": "Veterinärer",
+          "ssyk": "2250"
+        },
+        {
+          "id": "HPxT_fQJ_zwT",
+          "label": "Tandläkare",
+          "ssyk": "2260"
+        },
+        {
+          "id": "aWki_4uA_adn",
+          "label": "Kiropraktorer och naprapater m.fl.",
+          "ssyk": "2271"
+        },
+        {
+          "id": "s7vU_FhY_L5Z",
+          "label": "Fysioterapeuter och sjukgymnaster",
+          "ssyk": "2272"
+        },
+        {
+          "id": "TPH4_2AM_isT",
+          "label": "Arbetsterapeuter",
+          "ssyk": "2273"
+        },
+        {
+          "id": "TMsM_oNw_j6z",
+          "label": "Apotekare",
+          "ssyk": "2281"
+        },
+        {
+          "id": "Pq5C_SPC_bRA",
+          "label": "Dietister",
+          "ssyk": "2282"
+        },
+        {
+          "id": "pzch_NRY_9ZF",
+          "label": "Audionomer och logopeder",
+          "ssyk": "2283"
+        },
+        {
+          "id": "PUhV_DVQ_MM6",
+          "label": "Optiker",
+          "ssyk": "2284"
+        },
+        {
+          "id": "vTgW_pnr_QMp",
+          "label": "Övriga specialister inom hälso- och sjukvård",
+          "ssyk": "2289"
+        },
+        {
+          "id": "XjcN_5LT_bWx",
+          "label": "Receptarier",
+          "ssyk": "3213"
+        },
+        {
+          "id": "F19Z_oB6_pg3",
+          "label": "Terapeuter inom alternativmedicin",
+          "ssyk": "3230"
+        },
+        {
+          "id": "8q1B_5AR_CEM",
+          "label": "Djursjukskötare m.fl.",
+          "ssyk": "3240"
+        },
+        {
+          "id": "4F9o_Jzv_Pwz",
+          "label": "Tandhygienister",
+          "ssyk": "3250"
+        },
+        {
+          "id": "jY19_knH_MJp",
+          "label": "Undersköterskor, hemtjänst, hemsjukvård, äldreboende och habilitering",
+          "ssyk": "5321"
+        },
+        {
+          "id": "LP4Z_ABV_gRm",
+          "label": "Undersköterskor, vård- och specialavdelning och mottagning",
+          "ssyk": "5323"
+        },
+        {
+          "id": "kHgb_AHf_vrY",
+          "label": "Barnsköterskor",
+          "ssyk": "5325"
+        },
+        {
+          "id": "3H17_ZZr_BEc",
+          "label": "Ambulanssjukvårdare",
+          "ssyk": "5326"
+        },
+        {
+          "id": "tAJS_JNb_hDH",
+          "label": "Vårdbiträden",
+          "ssyk": "5330"
+        },
+        {
+          "id": "7fNG_sve_JWU",
+          "label": "Skötare",
+          "ssyk": "5341"
+        },
+        {
+          "id": "GiNX_ESA_AL1",
+          "label": "Övrig vård- och omsorgspersonal",
+          "ssyk": "5349"
+        },
+        {
+          "id": "5dxv_nVQ_N8o",
+          "label": "Tandsköterskor",
+          "ssyk": "5350"
+        }
+      ]
+    },
+    {
+      "id": "wTEr_CBC_bqh",
+      "label": "Industriell tillverkning",
+      "groups": [
+        {
+          "id": "dMVD_VYy_kgg",
+          "label": "Arbetsledare inom tillverkning",
+          "ssyk": "3122"
+        },
+        {
+          "id": "dKUb_KBP_mw3",
+          "label": "Lackerare och industrimålare",
+          "ssyk": "7132"
+        },
+        {
+          "id": "wQ1E_Bzk_ZyA",
+          "label": "Svetsare och gasskärare",
+          "ssyk": "7212"
+        },
+        {
+          "id": "L4hA_SJP_SFi",
+          "label": "Tunnplåtslagare",
+          "ssyk": "7214"
+        },
+        {
+          "id": "TrwQ_RXT_W8a",
+          "label": "Stålkonstruktionsmontörer och grovplåtsslagare",
+          "ssyk": "7215"
+        },
+        {
+          "id": "MSnK_3Z8_4qA",
+          "label": "Verktygsmakare",
+          "ssyk": "7222"
+        },
+        {
+          "id": "vaEp_iBS_c5h",
+          "label": "Maskinställare och maskinoperatörer, metallarbete",
+          "ssyk": "7223"
+        },
+        {
+          "id": "4bxV_58E_P9N",
+          "label": "Slipare m.fl.",
+          "ssyk": "7224"
+        },
+        {
+          "id": "LeQV_umf_wUS",
+          "label": "Prepresstekniker",
+          "ssyk": "7321"
+        },
+        {
+          "id": "XeJB_bkn_mRn",
+          "label": "Tryckare",
+          "ssyk": "7322"
+        },
+        {
+          "id": "mPzg_93F_QEv",
+          "label": "Bokbindare m.fl.",
+          "ssyk": "7323"
+        },
+        {
+          "id": "VKKg_e4t_t46",
+          "label": "Maskinsnickare och maskinoperatörer, träindustri",
+          "ssyk": "7523"
+        },
+        {
+          "id": "QqHf_XKZ_eyy",
+          "label": "Slaktare och styckare m.fl.",
+          "ssyk": "7611"
+        },
+        {
+          "id": "dAu7_VyL_hsy",
+          "label": "Provsmakare och kvalitetsbedömare",
+          "ssyk": "7613"
+        },
+        {
+          "id": "LEvM_7Hs_w8i",
+          "label": "Processoperatörer, stenkross- och malmförädling",
+          "ssyk": "8112"
+        },
+        {
+          "id": "o31g_CX1_qhQ",
+          "label": "Maskinoperatörer, cement-, sten- och betongvaror",
+          "ssyk": "8114"
+        },
+        {
+          "id": "sX9n_CWa_KVC",
+          "label": "Bergsprängare",
+          "ssyk": "8115"
+        },
+        {
+          "id": "vCBT_Pnd_8UB",
+          "label": "Stenhuggare m.fl.",
+          "ssyk": "8116"
+        },
+        {
+          "id": "YiQw_N87_zLU",
+          "label": "Maskinoperatörer, ytbehandling",
+          "ssyk": "8121"
+        },
+        {
+          "id": "m8TS_hdk_pSf",
+          "label": "Valsverksoperatörer",
+          "ssyk": "8122"
+        },
+        {
+          "id": "UcNa_inr_snV",
+          "label": "Övriga maskin- och processoperatörer vid stål- och metallverk",
+          "ssyk": "8129"
+        },
+        {
+          "id": "rxmK_wwM_1NA",
+          "label": "Maskinoperatörer, farmaceutiska produkter",
+          "ssyk": "8131"
+        },
+        {
+          "id": "Vfum_e6B_7Bw",
+          "label": "Maskinoperatörer, kemisktekniska och fotografiska produkter",
+          "ssyk": "8132"
+        },
+        {
+          "id": "ENV6_BNa_brP",
+          "label": "Maskinoperatörer, gummiindustri",
+          "ssyk": "8141"
+        },
+        {
+          "id": "yPQ4_EaN_Dtj",
+          "label": "Maskinoperatörer, plastindustri",
+          "ssyk": "8142"
+        },
+        {
+          "id": "iZLB_KpD_LLo",
+          "label": "Maskinoperatörer, pappersvaruindustri",
+          "ssyk": "8143"
+        },
+        {
+          "id": "4DET_dLf_iB9",
+          "label": "Maskinoperatörer, blekning, färgning och tvättning",
+          "ssyk": "8151"
+        },
+        {
+          "id": "skLS_kpa_Ui1",
+          "label": "Övriga maskinoperatörer, textil-, skinn- och läderindustri",
+          "ssyk": "8159"
+        },
+        {
+          "id": "gJtZ_EBc_n2z",
+          "label": "Maskinoperatörer, kött- och fiskberedningsindustri",
+          "ssyk": "8161"
+        },
+        {
+          "id": "yJk6_azD_ywF",
+          "label": "Maskinoperatörer, mejeri",
+          "ssyk": "8162"
+        },
+        {
+          "id": "kF59_fge_kts",
+          "label": "Maskinoperatörer, kvarn-, bageri- och konfektyrindustri",
+          "ssyk": "8163"
+        },
+        {
+          "id": "icae_Y69_H8E",
+          "label": "Övriga maskinoperatörer, livsmedelsindustri m.m.",
+          "ssyk": "8169"
+        },
+        {
+          "id": "4obu_LL6_RqJ",
+          "label": "Processoperatörer, pappersmassa",
+          "ssyk": "8171"
+        },
+        {
+          "id": "1G6H_AuG_qyy",
+          "label": "Processoperatörer, papper",
+          "ssyk": "8172"
+        },
+        {
+          "id": "UdrS_qzV_P7i",
+          "label": "Operatörer inom sågverk, hyvleri och plywood m.m.",
+          "ssyk": "8173"
+        },
+        {
+          "id": "AUs8_M5f_dLt",
+          "label": "Maskinoperatörer inom ytbehandling, trä",
+          "ssyk": "8174"
+        },
+        {
+          "id": "aU9p_ekE_Fqf",
+          "label": "Maskinoperatörer, påfyllning, packning och märkning",
+          "ssyk": "8181"
+        },
+        {
+          "id": "hxm6_xkr_dHm",
+          "label": "Övriga process- och maskinoperatörer",
+          "ssyk": "8189"
+        },
+        {
+          "id": "shkw_ojo_UL2",
+          "label": "Fordonsmontörer",
+          "ssyk": "8211"
+        },
+        {
+          "id": "SgAJ_DW2_FN5",
+          "label": "Montörer, elektrisk och elektronisk utrustning",
+          "ssyk": "8212"
+        },
+        {
+          "id": "Kxm9_N3V_shF",
+          "label": "Montörer, metall-, gummi- och plastprodukter",
+          "ssyk": "8213"
+        },
+        {
+          "id": "8ddv_P8e_iYz",
+          "label": "Montörer, träprodukter",
+          "ssyk": "8214"
+        },
+        {
+          "id": "HXzD_qvt_HV6",
+          "label": "Övriga montörer",
+          "ssyk": "8219"
+        },
+        {
+          "id": "DxiF_hTo_b3X",
+          "label": "Handpaketerare och andra fabriksarbetare",
+          "ssyk": "9320"
+        }
+      ]
+    },
+    {
+      "id": "yhCP_AqT_tns",
+      "label": "Installation, drift, underhåll",
+      "groups": [
+        {
+          "id": "df9D_e6y_61z",
+          "label": "Fastighetsskötare",
+          "ssyk": "5152"
+        },
+        {
+          "id": "Lzpv_ofL_3H5",
+          "label": "Motorfordonsmekaniker och fordonsreparatörer",
+          "ssyk": "7231"
+        },
+        {
+          "id": "iGTu_bYL_2T7",
+          "label": "Flygmekaniker m.fl.",
+          "ssyk": "7232"
+        },
+        {
+          "id": "KttZ_Skc_bMR",
+          "label": "Underhållsmekaniker och maskinreparatörer",
+          "ssyk": "7233"
+        },
+        {
+          "id": "yyF7_jsW_EeP",
+          "label": "Installations- och serviceelektriker",
+          "ssyk": "7411"
+        },
+        {
+          "id": "a75S_eLg_JWH",
+          "label": "Industrielektriker",
+          "ssyk": "7412"
+        },
+        {
+          "id": "MW1P_GNJ_4F9",
+          "label": "Distributionselektriker",
+          "ssyk": "7413"
+        },
+        {
+          "id": "fWrt_sLg_koW",
+          "label": "Elektronikreparatörer och kommunikationselektriker m.fl.",
+          "ssyk": "7420"
+        },
+        {
+          "id": "Cppd_9P7_HeR",
+          "label": "Drifttekniker vid värme- och vattenverk",
+          "ssyk": "8191"
+        },
+        {
+          "id": "QEBd_qHu_vGr",
+          "label": "Processövervakare, kemisk industri",
+          "ssyk": "8192"
+        },
+        {
+          "id": "E87t_egE_pjA",
+          "label": "Processövervakare, metallproduktion",
+          "ssyk": "8193"
+        },
+        {
+          "id": "7Zqy_hSM_Fig",
+          "label": "Övriga drifttekniker och processövervakare",
+          "ssyk": "8199"
+        },
+        {
+          "id": "9DdK_AZY_ZNK",
+          "label": "Vaktmästare m.fl.",
+          "ssyk": "9622"
+        },
+        {
+          "id": "ieVp_d5L_rS9",
+          "label": "Övriga servicearbetare",
+          "ssyk": "9629"
+        }
+      ]
+    },
+    {
+      "id": "Uuf1_GMh_Uvw",
+      "label": "Kropps- och skönhetsvård",
+      "groups": [
+        {
+          "id": "LyBp_bY6_bZK",
+          "label": "Frisörer",
+          "ssyk": "5141"
+        },
+        {
+          "id": "xr7w_N6Q_QMA",
+          "label": "Hudterapeuter",
+          "ssyk": "5142"
+        },
+        {
+          "id": "uxHV_KXc_PKD",
+          "label": "Massörer och massageterapeuter",
+          "ssyk": "5143"
+        },
+        {
+          "id": "HATH_AfN_RRz",
+          "label": "Fotterapeuter",
+          "ssyk": "5144"
+        },
+        {
+          "id": "ezKk_kss_CiQ",
+          "label": "Övriga skönhets- och kroppsterapeuter",
+          "ssyk": "5149"
+        }
+      ]
+    },
+    {
+      "id": "9puE_nYg_crq",
+      "label": "Kultur, media, design",
+      "groups": [
+        {
+          "id": "DqLe_pH6_jyj",
+          "label": "Industridesigner",
+          "ssyk": "2171"
+        },
+        {
+          "id": "8Bmh_vtM_zts",
+          "label": "Grafiska formgivare m.fl.",
+          "ssyk": "2172"
+        },
+        {
+          "id": "Mbt6_3ko_DiD",
+          "label": "Designer inom spel och digitala medier",
+          "ssyk": "2173"
+        },
+        {
+          "id": "PF4H_kQD_zpL",
+          "label": "Övriga designer och formgivare",
+          "ssyk": "2179"
+        },
+        {
+          "id": "Qbvf_6nd_Esn",
+          "label": "Museiintendenter m.fl.",
+          "ssyk": "2621"
+        },
+        {
+          "id": "wVfo_Njx_1rB",
+          "label": "Bibliotekarier och arkivarier",
+          "ssyk": "2622"
+        },
+        {
+          "id": "zfve_s6G_tpc",
+          "label": "Författare m.fl.",
+          "ssyk": "2641"
+        },
+        {
+          "id": "SgNH_hag_n9D",
+          "label": "Journalister m.fl.",
+          "ssyk": "2642"
+        },
+        {
+          "id": "PQDm_Z63_zst",
+          "label": "Översättare, tolkar och lingvister m.fl.",
+          "ssyk": "2643"
+        },
+        {
+          "id": "34Tn_BQQ_tfo",
+          "label": "Bildkonstnärer m.fl.",
+          "ssyk": "2651"
+        },
+        {
+          "id": "AWJF_wqZ_va9",
+          "label": "Musiker, sångare och kompositörer",
+          "ssyk": "2652"
+        },
+        {
+          "id": "gmRr_7tt_eHj",
+          "label": "Koreografer och dansare",
+          "ssyk": "2653"
+        },
+        {
+          "id": "rYSG_3WJ_LmC",
+          "label": "Regissörer och producenter av film, teater m.m.",
+          "ssyk": "2654"
+        },
+        {
+          "id": "iBUL_s38_izZ",
+          "label": "Skådespelare",
+          "ssyk": "2655"
+        },
+        {
+          "id": "3J38_DNz_YKK",
+          "label": "Fotografer",
+          "ssyk": "3431"
+        },
+        {
+          "id": "CSUf_ZVM_a7Z",
+          "label": "Inredare, dekoratörer och scenografer m.fl.",
+          "ssyk": "3432"
+        },
+        {
+          "id": "PH2M_uV4_r72",
+          "label": "Inspicienter och scriptor m.fl.",
+          "ssyk": "3433"
+        },
+        {
+          "id": "xuSE_mtB_Mir",
+          "label": "Övriga yrken inom kultur och underhållning",
+          "ssyk": "3439"
+        },
+        {
+          "id": "CkRH_4Qn_iX3",
+          "label": "Bild- och sändningstekniker",
+          "ssyk": "3521"
+        },
+        {
+          "id": "4BsK_q2C_sCL",
+          "label": "Ljus-, ljud- och scentekniker",
+          "ssyk": "3522"
+        }
+      ]
+    },
+    {
+      "id": "bH5L_uXD_ZAX",
+      "label": "Militära yrken",
+      "groups": [
+        {
+          "id": "KiVA_anS_RJh",
+          "label": "Officerare",
+          "ssyk": "0110"
+        },
+        {
+          "id": "dhgR_9jk_95r",
+          "label": "Specialistofficerare",
+          "ssyk": "0210"
+        },
+        {
+          "id": "jXUQ_rUV_iBv",
+          "label": "Soldater m.fl.",
+          "ssyk": "0310"
+        }
+      ]
+    },
+    {
+      "id": "VuuL_7CH_adj",
+      "label": "Naturbruk",
+      "groups": [
+        {
+          "id": "XurM_DVs_ggn",
+          "label": "Specialister och rådgivare inom lantbruk m.m.",
+          "ssyk": "2134"
+        },
+        {
+          "id": "3LdB_WEJ_8Ms",
+          "label": "Specialister och rådgivare inom skogsbruk",
+          "ssyk": "2135"
+        },
+        {
+          "id": "k3R3_UkC_nK2",
+          "label": "Odlare av jordbruksväxter, frukt och bär",
+          "ssyk": "6111"
+        },
+        {
+          "id": "2xQ4_4kh_kTZ",
+          "label": "Trädgårdsodlare",
+          "ssyk": "6112"
+        },
+        {
+          "id": "XBh3_Xrm_C4R",
+          "label": "Trädgårdsanläggare m.fl.",
+          "ssyk": "6113"
+        },
+        {
+          "id": "KYmy_iqC_xiQ",
+          "label": "Uppfödare och skötare av lantbrukets husdjur",
+          "ssyk": "6121"
+        },
+        {
+          "id": "MSzH_F2n_Emb",
+          "label": "Uppfödare och skötare av sällskapsdjur",
+          "ssyk": "6122"
+        },
+        {
+          "id": "Lrsj_wRZ_sFV",
+          "label": "Övriga djuruppfödare och djurskötare",
+          "ssyk": "6129"
+        },
+        {
+          "id": "RYCQ_ogb_uUY",
+          "label": "Växtodlare och djuruppfödare, blandad drift",
+          "ssyk": "6130"
+        },
+        {
+          "id": "qouP_wtb_93q",
+          "label": "Skogsarbetare",
+          "ssyk": "6210"
+        },
+        {
+          "id": "c8r8_e4L_gwj",
+          "label": "Fiskodlare",
+          "ssyk": "6221"
+        },
+        {
+          "id": "Lm3Z_gek_GYc",
+          "label": "Fiskare",
+          "ssyk": "6222"
+        },
+        {
+          "id": "KwVo_sQu_G2e",
+          "label": "Förare av jordbruks- och skogsmaskiner",
+          "ssyk": "8341"
+        },
+        {
+          "id": "1EBv_UzM_ozQ",
+          "label": "Bärplockare och plantörer m.fl.",
+          "ssyk": "9210"
+        }
+      ]
+    },
+    {
+      "id": "kJeN_wmw_9wX",
+      "label": "Naturvetenskap",
+      "groups": [
+        {
+          "id": "KM7d_Z6Y_LCJ",
+          "label": "Fysiker och astronomer",
+          "ssyk": "2111"
+        },
+        {
+          "id": "LP8B_auW_wMp",
+          "label": "Meteorologer",
+          "ssyk": "2112"
+        },
+        {
+          "id": "eofS_oZs_RZi",
+          "label": "Kemister",
+          "ssyk": "2113"
+        },
+        {
+          "id": "V7Yz_4WV_g4z",
+          "label": "Geologer och geofysiker m.fl.",
+          "ssyk": "2114"
+        },
+        {
+          "id": "ZA1N_Z2B_nFQ",
+          "label": "Matematiker och aktuarier",
+          "ssyk": "2121"
+        },
+        {
+          "id": "Z2MZ_eYc_Lfv",
+          "label": "Cell- och molekylärbiologer m.fl.",
+          "ssyk": "2131"
+        },
+        {
+          "id": "e9FK_VKh_ahW",
+          "label": "Växt- och djurbiologer",
+          "ssyk": "2132"
+        },
+        {
+          "id": "dsK3_hkt_zGy",
+          "label": "Farmakologer och biomedicinare",
+          "ssyk": "2133"
+        },
+        {
+          "id": "puim_6PY_DGj",
+          "label": "Miljö- och hälsoskyddsinspektörer",
+          "ssyk": "2182"
+        },
+        {
+          "id": "rE1E_m3d_cx1",
+          "label": "Specialister inom miljöskydd och miljöteknik",
+          "ssyk": "2183"
+        },
+        {
+          "id": "wNrt_Ysj_WuT",
+          "label": "Biomedicinska analytiker m.fl.",
+          "ssyk": "3212"
+        }
+      ]
+    },
+    {
+      "id": "MVqp_eS8_kDZ",
+      "label": "Pedagogik",
+      "groups": [
+        {
+          "id": "Gm5j_S2Y_aTB",
+          "label": "Professorer",
+          "ssyk": "2311"
+        },
+        {
+          "id": "cYCo_PxY_zQd",
+          "label": "Universitets- och högskolelektorer",
+          "ssyk": "2312"
+        },
+        {
+          "id": "P7eS_nP8_3dy",
+          "label": "Forskarassistenter m.fl.",
+          "ssyk": "2313"
+        },
+        {
+          "id": "NNK9_F1o_pK5",
+          "label": "Doktorander",
+          "ssyk": "2314"
+        },
+        {
+          "id": "RPBE_x5M_cXX",
+          "label": "Övriga universitets- och högskolelärare",
+          "ssyk": "2319"
+        },
+        {
+          "id": "2x2V_UeL_6ke",
+          "label": "Lärare i yrkesämnen",
+          "ssyk": "2320"
+        },
+        {
+          "id": "4KhP_FxL_uZ5",
+          "label": "Gymnasielärare",
+          "ssyk": "2330"
+        },
+        {
+          "id": "oQUQ_D11_HPx",
+          "label": "Grundskollärare",
+          "ssyk": "2341"
+        },
+        {
+          "id": "CFW8_eBa_NaV",
+          "label": "Fritidspedagoger",
+          "ssyk": "2342"
+        },
+        {
+          "id": "5ek3_Cgq_WeZ",
+          "label": "Förskollärare",
+          "ssyk": "2343"
+        },
+        {
+          "id": "3FP7_4Eg_x8P",
+          "label": "Speciallärare och specialpedagoger m.fl.",
+          "ssyk": "2351"
+        },
+        {
+          "id": "jJF3_qaQ_Zsh",
+          "label": "Studie- och yrkesvägledare",
+          "ssyk": "2352"
+        },
+        {
+          "id": "mcRJ_kq2_jFr",
+          "label": "Övriga pedagoger med teoretisk specialistkompetens",
+          "ssyk": "2359"
+        },
+        {
+          "id": "AwXA_EM4_71n",
+          "label": "Professionella idrottsutövare",
+          "ssyk": "3421"
+        },
+        {
+          "id": "EA6o_N1N_QtT",
+          "label": "Idrottstränare och instruktörer m.fl.",
+          "ssyk": "3422"
+        },
+        {
+          "id": "yVZH_zHh_6fG",
+          "label": "Trafiklärare",
+          "ssyk": "3441"
+        },
+        {
+          "id": "1CX5_mZw_Vcq",
+          "label": "Övriga utbildare och instruktörer",
+          "ssyk": "3449"
+        },
+        {
+          "id": "Hi9c_iTe_gHH",
+          "label": "Barnskötare",
+          "ssyk": "5311"
+        },
+        {
+          "id": "XW9L_tA9_WaX",
+          "label": "Elevassistenter m.fl.",
+          "ssyk": "5312"
+        }
+      ]
+    },
+    {
+      "id": "whao_Q6A_ScE",
+      "label": "Sanering och renhållning",
+      "groups": [
+        {
+          "id": "FtyZ_Joo_tB8",
+          "label": "Städledare och husfruar",
+          "ssyk": "5151"
+        },
+        {
+          "id": "SUfj_4D9_FNx",
+          "label": "Skorstensfejare",
+          "ssyk": "7133"
+        },
+        {
+          "id": "idjo_2Wr_a3E",
+          "label": "Saneringsarbetare m.fl.",
+          "ssyk": "7134"
+        },
+        {
+          "id": "Z6TY_xDf_Yup",
+          "label": "Städare",
+          "ssyk": "9111"
+        },
+        {
+          "id": "o1gn_FoS_fB7",
+          "label": "Övrig hemservicepersonal m.fl.",
+          "ssyk": "9119"
+        },
+        {
+          "id": "FjdF_H2e_tAG",
+          "label": "Bilrekonditionerare, fönsterputsare m.fl.",
+          "ssyk": "9120"
+        },
+        {
+          "id": "X7HR_rZK_4wj",
+          "label": "Renhållnings- och återvinningsarbetare",
+          "ssyk": "9610"
+        }
+      ]
+    },
+    {
+      "id": "E7hm_BLq_fqZ",
+      "label": "Säkerhet och bevakning",
+      "groups": [
+        {
+          "id": "Uw64_cuc_U3H",
+          "label": "Arbetsmiljöingenjörer, yrkes- och miljöhygieniker",
+          "ssyk": "2181"
+        },
+        {
+          "id": "FKCE_Anf_zGH",
+          "label": "Tull- och kustbevakningstjänstemän",
+          "ssyk": "3351"
+        },
+        {
+          "id": "nuXg_Wjc_JPd",
+          "label": "Säkerhetsinspektörer m.fl.",
+          "ssyk": "3354"
+        },
+        {
+          "id": "wCx8_rY3_XUT",
+          "label": "Brandingenjörer och byggnadsinspektörer m.fl.",
+          "ssyk": "3355"
+        },
+        {
+          "id": "rNcE_Zno_pD8",
+          "label": "Poliser",
+          "ssyk": "3360"
+        },
+        {
+          "id": "ug5y_o6z_U3L",
+          "label": "Brandmän",
+          "ssyk": "5411"
+        },
+        {
+          "id": "hgAg_gLr_YGg",
+          "label": "Kriminalvårdare",
+          "ssyk": "5412"
+        },
+        {
+          "id": "iqZh_3yX_i8n",
+          "label": "Väktare och ordningsvakter",
+          "ssyk": "5413"
+        },
+        {
+          "id": "kZwz_D8K_bKs",
+          "label": "SOS-operatörer m.fl.",
+          "ssyk": "5414"
+        },
+        {
+          "id": "ayQ4_G3W_A2w",
+          "label": "Övrig bevaknings- och säkerhetspersonal",
+          "ssyk": "5419"
+        }
+      ]
+    },
+    {
+      "id": "ASGV_zcE_bWf",
+      "label": "Transport, distribution, lager",
+      "groups": [
+        {
+          "id": "Rsoy_sS6_6c4",
+          "label": "Maskinbefäl",
+          "ssyk": "3151"
+        },
+        {
+          "id": "kDnq_Q98_sD3",
+          "label": "Fartygsbefäl m.fl.",
+          "ssyk": "3152"
+        },
+        {
+          "id": "7n3y_FTE_qSe",
+          "label": "Piloter m.fl.",
+          "ssyk": "3153"
+        },
+        {
+          "id": "yct8_Pun_DWd",
+          "label": "Flygledare",
+          "ssyk": "3154"
+        },
+        {
+          "id": "WhBn_FAp_ZNW",
+          "label": "Arbetsledare inom lager och terminal",
+          "ssyk": "4321"
+        },
+        {
+          "id": "kLyY_rwr_aJr",
+          "label": "Lager- och terminalpersonal",
+          "ssyk": "4322"
+        },
+        {
+          "id": "957L_kZK_rHZ",
+          "label": "Transportledare och transportsamordnare",
+          "ssyk": "4323"
+        },
+        {
+          "id": "gaBh_1vR_tNE",
+          "label": "Brevbärare och postterminalarbetare",
+          "ssyk": "4420"
+        },
+        {
+          "id": "1Tso_4TB_RkE",
+          "label": "Kabinpersonal m.fl.",
+          "ssyk": "5111"
+        },
+        {
+          "id": "s78G_Zp2_dkq",
+          "label": "Tågvärdar och ombordansvariga m.fl.",
+          "ssyk": "5112"
+        },
+        {
+          "id": "UGgc_Vm9_Bog",
+          "label": "Lokförare",
+          "ssyk": "8311"
+        },
+        {
+          "id": "nk6Z_5oD_QoM",
+          "label": "Bangårdspersonal",
+          "ssyk": "8312"
+        },
+        {
+          "id": "ffz2_2n3_R7g",
+          "label": "Taxiförare m.fl.",
+          "ssyk": "8321"
+        },
+        {
+          "id": "P7Ay_ooF_pri",
+          "label": "Övriga bil-, motorcykel- och cykelförare",
+          "ssyk": "8329"
+        },
+        {
+          "id": "FiDm_2S8_gx7",
+          "label": "Buss- och spårvagnsförare",
+          "ssyk": "8331"
+        },
+        {
+          "id": "3MBw_pDA_P2F",
+          "label": "Lastbilsförare m.fl.",
+          "ssyk": "8332"
+        },
+        {
+          "id": "MrcX_RDn_N53",
+          "label": "Truckförare",
+          "ssyk": "8344"
+        },
+        {
+          "id": "CbQK_7th_Tyf",
+          "label": "Matroser och jungmän m.fl.",
+          "ssyk": "8350"
+        },
+        {
+          "id": "SZ7Q_2zF_nFy",
+          "label": "Hamnarbetare",
+          "ssyk": "9331"
+        },
+        {
+          "id": "bwnk_nv2_1cR",
+          "label": "Ramppersonal, flyttkarlar och varupåfyllare m.fl.",
+          "ssyk": "9332"
+        },
+        {
+          "id": "qhbP_JEJ_HtK",
+          "label": "Reklamutdelare och tidningsdistributörer",
+          "ssyk": "9621"
+        }
+      ]
+    },
+    {
+      "id": "GazW_2TU_kJw",
+      "label": "Yrken med social inriktning",
+      "groups": [
+        {
+          "id": "pok1_ipJ_yzD",
+          "label": "Socialsekreterare",
+          "ssyk": "2661"
+        },
+        {
+          "id": "dJXy_Rpq_a2u",
+          "label": "Kuratorer",
+          "ssyk": "2662"
+        },
+        {
+          "id": "5uP5_Ugw_aVE",
+          "label": "Biståndsbedömare m.fl.",
+          "ssyk": "2663"
+        },
+        {
+          "id": "n6iX_f2z_XfE",
+          "label": "Övriga yrken inom socialt arbete",
+          "ssyk": "2669"
+        },
+        {
+          "id": "2L2s_EU8_PzR",
+          "label": "Präster",
+          "ssyk": "2671"
+        },
+        {
+          "id": "wzeq_No2_LF1",
+          "label": "Diakoner",
+          "ssyk": "2672"
+        },
+        {
+          "id": "BWwk_fYX_S5B",
+          "label": "Behandlingsassistenter och socialpedagoger m.fl.",
+          "ssyk": "3411"
+        },
+        {
+          "id": "x5rn_vga_gRK",
+          "label": "Pastorer m.fl.",
+          "ssyk": "3412"
+        },
+        {
+          "id": "aA2Z_9XX_R1v",
+          "label": "Fritidsledare m.fl.",
+          "ssyk": "3423"
+        },
+        {
+          "id": "FpPP_jqK_xzT",
+          "label": "Friskvårdskonsulenter och hälsopedagoger m.fl.",
+          "ssyk": "3424"
+        },
+        {
+          "id": "R8bW_rsJ_b2G",
+          "label": "Begravnings- och krematoriepersonal",
+          "ssyk": "5161"
+        },
+        {
+          "id": "DSGC_nw7_WnH",
+          "label": "Övrig servicepersonal",
+          "ssyk": "5169"
+        },
+        {
+          "id": "7pz9_eY9_D2s",
+          "label": "Vårdare, boendestödjare",
+          "ssyk": "5342"
+        },
+        {
+          "id": "sq3e_WVv_Fjd",
+          "label": "Personliga assistenter",
+          "ssyk": "5343"
+        }
+      ]
+    },
+    {
+      "id": "6Hq3_tKo_V57",
+      "label": "Yrken med teknisk inriktning",
+      "groups": [
+        {
+          "id": "xm5G_vGn_iyk",
+          "label": "Civilingenjörsyrken inom logistik och produktionsplanering",
+          "ssyk": "2141"
+        },
+        {
+          "id": "SPYW_7Z1_ShT",
+          "label": "Civilingenjörsyrken inom elektroteknik",
+          "ssyk": "2143"
+        },
+        {
+          "id": "PRQn_9yw_NJA",
+          "label": "Civilingenjörsyrken inom maskinteknik",
+          "ssyk": "2144"
+        },
+        {
+          "id": "qn2U_dB9_Cmh",
+          "label": "Civilingenjörsyrken inom kemi och kemiteknik",
+          "ssyk": "2145"
+        },
+        {
+          "id": "rwpH_6RA_XTT",
+          "label": "Civilingenjörsyrken inom gruvteknik och metallurgi",
+          "ssyk": "2146"
+        },
+        {
+          "id": "mp2Y_vyC_RFV",
+          "label": "Övriga civilingenjörsyrken",
+          "ssyk": "2149"
+        },
+        {
+          "id": "41KB_bfk_5jR",
+          "label": "Arkitekter m.fl.",
+          "ssyk": "2161"
+        },
+        {
+          "id": "ETAR_ggZ_Wuw",
+          "label": "Landskapsarkitekter",
+          "ssyk": "2162"
+        },
+        {
+          "id": "Pd51_xnr_KCY",
+          "label": "Planeringsarkitekter m.fl.",
+          "ssyk": "2163"
+        },
+        {
+          "id": "33Nt_DSs_YYA",
+          "label": "Ingenjörer och tekniker inom industri, logistik och produktionsplanering",
+          "ssyk": "3111"
+        },
+        {
+          "id": "nDaB_vdy_eAy",
+          "label": "Ingenjörer och tekniker inom elektroteknik",
+          "ssyk": "3113"
+        },
+        {
+          "id": "K8yg_U4C_gkY",
+          "label": "Ingenjörer och tekniker inom maskinteknik",
+          "ssyk": "3114"
+        },
+        {
+          "id": "v9nU_6Fw_4Qg",
+          "label": "Ingenjörer och tekniker inom kemi och kemiteknik",
+          "ssyk": "3115"
+        },
+        {
+          "id": "3jEy_yuT_aVo",
+          "label": "Ingenjörer och tekniker inom gruvteknik och metallurgi",
+          "ssyk": "3116"
+        },
+        {
+          "id": "ketV_G9W_GeR",
+          "label": "GIS- och kartingenjörer",
+          "ssyk": "3117"
+        },
+        {
+          "id": "mis4_feV_uex",
+          "label": "Övriga ingenjörer och tekniker",
+          "ssyk": "3119"
+        },
+        {
+          "id": "eRkT_cTv_H9v",
+          "label": "Flygtekniker",
+          "ssyk": "3155"
+        },
+        {
+          "id": "GC7L_Yw7_Mfo",
+          "label": "Tekniker, bilddiagnostik och medicinteknisk utrustning",
+          "ssyk": "3211"
+        },
+        {
+          "id": "39yB_xPQ_ozd",
+          "label": "Tandtekniker och ortopedingenjörer m.fl.",
+          "ssyk": "3214"
+        },
+        {
+          "id": "bExu_8gk_azk",
+          "label": "Laboratorieingenjörer",
+          "ssyk": "3215"
+        },
+        {
+          "id": "U8HK_Jdi_GuC",
+          "label": "Fastighetsförvaltare",
+          "ssyk": "3335"
+        }
+      ]
+    }
+  ]
+}

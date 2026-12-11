@@ -37,9 +37,34 @@ public sealed record AdSummary(
     /// <summary>The plain-text description (<c>description.text</c>). Only its searchable form is stored.</summary>
     public string? Description { get; init; }
 
+    /// <summary>
+    /// Occupation, employment and requirement fields as the record gave them. Parsed for hosts that keep them; the
+    /// cache itself does not store them, so a summary read back from the cache has none.
+    /// </summary>
+    public AdFacets? Facets { get; init; }
+
     /// <summary>An ad stops being published once its last publication instant has passed.</summary>
     public bool IsExpiredAt(DateTimeOffset now) => LastPublicationUtc is { } last && last < now;
 }
+
+/// <summary>
+/// The classification fields of one record, raw as the source wrote them (concept IDs and labels, the employer's
+/// organisation number, and the two requirement flags). Any of them may be missing.
+/// </summary>
+public sealed record AdFacets(
+    string? OccupationId,
+    string? OccupationLabel,
+    string? OccupationGroupId,
+    string? OccupationGroupLabel,
+    string? OccupationFieldId,
+    string? OccupationFieldLabel,
+    string? EmploymentTypeId,
+    string? EmploymentTypeLabel,
+    string? DurationId,
+    string? DurationLabel,
+    string? OrganizationNumber,
+    bool? DrivingLicenseRequired,
+    bool? ExperienceRequired);
 
 /// <summary>
 /// A removal. Its shape differs from an ad: only the ID, removal time and location concept IDs are present.

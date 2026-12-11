@@ -22,3 +22,10 @@ deepl-key.bin
 *.key
 .env
 .env.*
+*.pem
+*.pfx
+launchSettings.json
+
+# The pipeline UI: dependencies, and its build output (made by `npm run build` in ui/, or the Docker build stage)
+ui/node_modules/
+src/ArbetsWatch.Web/wwwroot/app/

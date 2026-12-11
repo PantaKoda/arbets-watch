@@ -27,6 +27,25 @@ public sealed class AdRecordParserTests
     }
 
     [Fact]
+    public void Full_ad_carries_its_classification_fields()
+    {
+        var ad = Assert.IsType<AdSummary>(AdRecordParser.Parse(Fixtures.Read("active-ad.json"), Fixtures.Fallback));
+
+        Assert.Equal(
+            new AdFacets("rQds_YGd_quU", "Mjukvaruutvecklare", "DJh5_yyF_hEM", "Mjukvaru- och systemutvecklare m.fl.", "apaJ_2ja_LuF", "Data/IT",
+                "kpPX_CNN_gDU", "Tillsvidareanställning (inkl. eventuell provanställning)", "a7uU_j21_mkL", "Tills vidare", "5560000000", true, true),
+            ad.Facets);
+    }
+
+    [Fact]
+    public void Missing_classification_fields_are_null()
+    {
+        var ad = Assert.IsType<AdSummary>(AdRecordParser.Parse("""{"id":"7","headline":"x","driving_license_required":null}""", Fixtures.Fallback));
+
+        Assert.Equal(new AdFacets(null, null, null, null, null, null, null, null, null, null, null, null, null), ad.Facets);
+    }
+
+    [Fact]
     public void Removal_has_its_own_shape()
     {
         var removal = Assert.IsType<AdRemoval>(AdRecordParser.Parse(Fixtures.Read("removal.json"), Fixtures.Fallback));
