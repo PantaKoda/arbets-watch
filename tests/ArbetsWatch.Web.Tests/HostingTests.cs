@@ -53,6 +53,8 @@ public sealed class HostingTests
         { "/api/pipeline/storage/retention", """{"droppedDays":30,"unpublishedDays":30}""" },
         { "/api/pipeline/storage/clear-logs", "{}" },
         { "/api/pipeline/export-ticket", "{}" },
+        { "/api/pipeline/translation", """{"mode":"titles"}""" },
+        { "/api/pipeline/candidates/100/translate", "{}" },
     };
 
     private static HostingOptions Read(Dictionary<string, string> environment)

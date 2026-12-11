@@ -37,13 +37,20 @@ internal sealed record CandidateItem(
     DateTimeOffset StateUtc,
     string? RedoNote,
     string? CheckLabel,
-    IReadOnlyList<SearchMatch> MatchedSearches)
+    IReadOnlyList<SearchMatch> MatchedSearches,
+    string? HeadlineEnglish = null)
 {
-    public static CandidateItem From(Candidate c) => new(
+    public static CandidateItem From(Candidate c) => From(c, (string?)null);
+
+    /// <summary>With the English title when translation is on and DeepL has given one (omitted from the JSON otherwise).</summary>
+    public static CandidateItem From(Candidate c, IReadOnlyDictionary<string, string>? english) => From(c, english?.GetValueOrDefault(c.Headline.Trim()));
+
+    public static CandidateItem From(Candidate c, string? headlineEnglish) => new(
         c.Id, c.State, c.Headline, c.Employer, c.Place, c.Worktime, c.PublishedUtc, c.DeadlineUtc, c.Url, c.Rating, c.Score, c.RatingReason, c.RatingGaps, c.RatingModel,
         c.DecisionRule, c.DecisionRule is null ? null : RuleEngine.RuleName(c.DecisionRule), c.DecisionReason, c.DuplicateOf, c.CorrectedUtc is not null,
         c.DocStatus, c.DocFolder, c.DocNote, c.AppliedUtc, c.UnpublishedUtc is not null,
-        c.UndoState is not null && c.State is not (States.Generating or States.Triaging), c.StateUtc, c.RedoNote, c.CheckLabel, c.MatchedSearches);
+        c.UndoState is not null && c.State is not (States.Generating or States.Triaging), c.StateUtc, c.RedoNote, c.CheckLabel, c.MatchedSearches,
+        headlineEnglish);
 }
 
 internal sealed record CandidateDetail(
@@ -83,6 +90,8 @@ internal sealed record ClearRequest(bool IncludeUnexported);
 
 internal sealed record ConfirmRequest(string? Confirm);
 
+internal sealed record TranslationModeRequest(string? Mode);
+
 /// <summary>
 /// The browser's pipeline API: the inbox, the rules screen and the storage screen. Same origin only, with the page's
 /// header (<see cref="RequestGuardMiddleware"/>); every write is on the guard's list with a small JSON body.
@@ -102,9 +111,12 @@ internal static partial class PipelineApi
     {
         var api = app.MapGroup("/api/pipeline").RequireRateLimiting(WebApp.ApiPolicy);
         var tickets = new ConcurrentDictionary<string, (DateTimeOffset Expires, string Kind)>(StringComparer.Ordinal);
+        var english = new AdTranslator(deps.DeepL ?? NoDeepL.Instance, deps.DeepL is null ? () => null : deps.DeepLKey, pipeline.Store, deps.Time,
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("ArbetsWatch.Web.Translation"));
         MapDecisions(api, deps, pipeline);
+        MapTranslation(api, pipeline, english);
 
-        api.MapGet("/status", (CancellationToken ct) => StatusAsync(deps, pipeline, ct));
+        api.MapGet("/status", (CancellationToken ct) => StatusAsync(deps, pipeline, english, ct));
         api.MapGet("/candidates", async (HttpRequest request, CancellationToken ct) =>
         {
             var tab = request.Query["tab"].ToString();
@@ -118,14 +130,25 @@ internal static partial class PipelineApi
             }
 
             var items = await pipeline.Store.ListTabAsync(tab, limit + 1, offset, ct, search.Length > 0 ? search : null).ConfigureAwait(false);
-            return Results.Json(new { items = items.Take(limit).Select(CandidateItem.From), more = items.Count > limit });
+            var page = items.Take(limit).ToList();
+            var titles = await TitlesAsync(english, page, ct).ConfigureAwait(false);
+            return Results.Json(new { items = page.Select(c => CandidateItem.From(c, titles)), more = items.Count > limit });
         });
         api.MapGet("/candidates/{id}", async (string id, CancellationToken ct) =>
-            !AdId().IsMatch(id)
-                ? BadRequest("Not an ad ID.")
-                : await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false) is { } c
-                    ? Results.Json(await DetailAsync(pipeline.Store, c, ct).ConfigureAwait(false))
-                    : NotFound());
+        {
+            if (!AdId().IsMatch(id))
+            {
+                return BadRequest("Not an ad ID.");
+            }
+
+            if (await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false) is not { } c)
+            {
+                return NotFound();
+            }
+
+            var titles = await TitlesAsync(english, [c], ct).ConfigureAwait(false);
+            return Results.Json(await DetailAsync(pipeline.Store, c, titles, ct).ConfigureAwait(false));
+        });
         api.MapPost("/candidates/{id}/action", async (string id, HttpRequest request, CancellationToken ct) =>
         {
             var body = await ReadAsync<ActionRequest>(request, ct).ConfigureAwait(false);
@@ -141,7 +164,7 @@ internal static partial class PipelineApi
 
             var version = (await pipeline.Store.GetProfileAsync(ct).ConfigureAwait(false))?.Version ?? 0;
             var result = await pipeline.Store.ActAsync(id, action, options, version, deps.Time.GetUtcNow(), ct).ConfigureAwait(false);
-            return ActionAnswer(result, await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false));
+            return await ActionAnswerAsync(english, result, await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         });
         api.MapPost("/candidates/{id}/fetch", async (string id, CancellationToken ct) =>
             !AdId().IsMatch(id)
@@ -157,7 +180,7 @@ internal static partial class PipelineApi
             var result = await pipeline.PrepareFromListAsync(id, ct).ConfigureAwait(false);
             return result is null
                 ? Results.Json(new ApiError("That ad is no longer published."), statusCode: StatusCodes.Status404NotFound)
-                : ActionAnswer(result.Value, await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false));
+                : await ActionAnswerAsync(english, result.Value, await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         });
 
         api.MapGet("/profile", async (CancellationToken ct) =>
@@ -400,7 +423,7 @@ internal static partial class PipelineApi
     private static object BringInJson(BringInResult r) =>
         new { changed = r.Changed, added = r.Added, likely = r.Likely, startedUtc = r.StartedUtc };
 
-    private static async Task<IResult> StatusAsync(WebAppDependencies deps, PipelineService pipeline, CancellationToken ct)
+    private static async Task<IResult> StatusAsync(WebAppDependencies deps, PipelineService pipeline, AdTranslator english, CancellationToken ct)
     {
         var counts = await pipeline.Store.CountStatesAsync(ct).ConfigureAwait(false);
         var tabs = await pipeline.Store.CountTabsAsync(ct).ConfigureAwait(false);
@@ -434,6 +457,7 @@ internal static partial class PipelineApi
             lastExportUtc = mark.ExportedUtc,
             unexportedChanges = mark.Seq > mark.ExportedSeq,
             workers,
+            translation = await TranslationStatusAsync(english, ct).ConfigureAwait(false),
             bringIn = await pipeline.BringInProgressAsync(ct).ConfigureAwait(false) is { } progress
                 ? new
                 {
@@ -476,15 +500,24 @@ internal static partial class PipelineApi
         });
     }
 
-    private static IResult ActionAnswer(ActionResult result, Candidate? candidate) => result switch
+    /// <summary>The ad after an action, with its English title if one is cached (nothing is sent to DeepL here).</summary>
+    private static async Task<IResult> ActionAnswerAsync(AdTranslator english, ActionResult result, Candidate? candidate, CancellationToken ct) => result switch
     {
         ActionResult.NotFound => NotFound(),
         ActionResult.NotAllowed => Results.Json(new ApiError("That can't be done to this ad in its current state."), statusCode: StatusCodes.Status409Conflict),
-        _ => Results.Json(new { result = result.ToString().ToLowerInvariant(), item = candidate is null ? null : CandidateItem.From(candidate) }),
+        _ => Results.Json(new
+        {
+            result = result.ToString().ToLowerInvariant(),
+            item = candidate is null
+                ? null
+                : CandidateItem.From(candidate, await english.ModeAsync(ct).ConfigureAwait(false) == TranslationModes.Off
+                    ? null
+                    : await english.CachedTitleAsync(candidate.Headline, ct).ConfigureAwait(false)),
+        }),
     };
 
-    private static async Task<CandidateDetail> DetailAsync(PipelineStore store, Candidate c, CancellationToken ct) => new(
-        CandidateItem.From(c), c.OrgNumber, c.Occupation, c.OccupationGroup, c.OccupationField, c.EmploymentType, c.Duration,
+    private static async Task<CandidateDetail> DetailAsync(PipelineStore store, Candidate c, IReadOnlyDictionary<string, string>? titles, CancellationToken ct) => new(
+        CandidateItem.From(c, titles), c.OrgNumber, c.Occupation, c.OccupationGroup, c.OccupationField, c.EmploymentType, c.Duration,
         c.DrivingLicenceRequired, c.ExperienceRequired, c.DetailsStatus, c.Description, c.Requirements, c.TextDroppedUtc is not null, c.Origin,
         c.HowToApply,
         await store.ListRatingsAsync(c.Id, ct).ConfigureAwait(false),

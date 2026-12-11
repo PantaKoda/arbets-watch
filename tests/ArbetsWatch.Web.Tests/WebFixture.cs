@@ -72,6 +72,8 @@ internal sealed class WebFixture : IAsyncDisposable
                 Pipeline = Pipeline,
                 AppVersion = "test",
                 AppFiles = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(appDirectory),
+                DeepL = Translator,
+                DeepLKey = () => key,
             },
             args,
             logging =>
@@ -226,8 +228,14 @@ internal sealed class StubTranslator : ITitleTranslator
             : new TranslationResult(Status));
     }
 
-    public Task<UsageResult> GetUsageAsync(string apiKey, CancellationToken cancellationToken) =>
-        Task.FromResult(new UsageResult(TranslationStatus.Ok));
+    /// <summary>What the usage endpoint answers.</summary>
+    public UsageResult Usage { get; set; } = new(TranslationStatus.Ok);
+
+    public Task<UsageResult> GetUsageAsync(string apiKey, CancellationToken cancellationToken)
+    {
+        KeysUsed.Enqueue(apiKey);
+        return Task.FromResult(Usage);
+    }
 }
 
 internal sealed class StubDetails : IAdDetailsSource

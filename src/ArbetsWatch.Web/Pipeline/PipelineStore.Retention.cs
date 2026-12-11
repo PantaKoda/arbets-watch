@@ -11,6 +11,9 @@ public sealed partial class PipelineStore
 
     private static readonly TimeSpan ClaimRetention = TimeSpan.FromDays(2);
 
+    /// <summary>A translation nobody has read for this long goes; reading it again would send it to DeepL again.</summary>
+    private static readonly TimeSpan TranslationRetention = TimeSpan.FromDays(120);
+
     public Task<RetentionPolicy> GetRetentionAsync(CancellationToken ct = default) =>
         ReadAsync((connection, transaction) =>
             GetMeta(connection, transaction, MetaKeys.Retention) is { } json && JsonSerializer.Deserialize<RetentionPolicy>(json, StoredJson) is { IsValid: true } policy
@@ -69,6 +72,7 @@ public sealed partial class PipelineStore
 
             Execute(connection, transaction, "DELETE FROM fingerprint WHERE at_utc < @fingerprintBefore", parameters);
             Execute(connection, transaction, "DELETE FROM claim WHERE created_utc < @claimBefore", parameters);
+            Execute(connection, transaction, "DELETE FROM translation WHERE used_utc < @translationBefore", parameters);
             SetMeta(connection, transaction, MetaKeys.LastPruneUtc, Invariant(Ms(now)));
             return plan;
         }, ct);
@@ -112,6 +116,7 @@ public sealed partial class PipelineStore
             ("@unpublishedBefore", now.AddDays(-policy.UnpublishedDays)),
             ("@fingerprintBefore", now - FingerprintRetention),
             ("@claimBefore", now - ClaimRetention),
+            ("@translationBefore", now - TranslationRetention),
         ];
         return (includeUnexported ? string.Empty : " AND seq <= @exportSeq", parameters);
     }
@@ -127,6 +132,7 @@ public sealed partial class PipelineStore
             ["corrections"] = Count(connection, transaction, "SELECT COUNT(*) FROM correction"),
             ["fingerprints"] = Count(connection, transaction, "SELECT COUNT(*) FROM fingerprint"),
             ["profileVersions"] = Count(connection, transaction, "SELECT COUNT(*) FROM profile_version"),
+            ["translations"] = Count(connection, transaction, "SELECT COUNT(*) FROM translation"),
         }, ct);
 
     internal static long? ParseLong(string? text) =>

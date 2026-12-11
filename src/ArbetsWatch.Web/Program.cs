@@ -168,7 +168,8 @@ await using (coordinator.ConfigureAwait(false))
     using var translateHttp = DeepLClient.CreateHttpClient(userAgent);
 
     // The key is read from the environment only. No store means it can't be written anywhere, and no endpoint accepts one.
-    var translation = new TitleTranslationService(new DeepLClient(translateHttp), new UnavailableSecretStore(), time,
+    var deepL = new DeepLClient(translateHttp);
+    var translation = new TitleTranslationService(deepL, new UnavailableSecretStore(), time,
         loggers.CreateLogger<TitleTranslationService>());
     var places = PlaceCatalog.LoadBundled();
 
@@ -186,6 +187,7 @@ await using (coordinator.ConfigureAwait(false))
             {
                 Hosting = hosting,
                 Pipeline = pipeline,
+                DeepL = deepL,
                 FileLog = fileLog,
                 AppVersion = version,
             },

@@ -39,6 +39,15 @@ public sealed record WebAppDependencies(
     /// means wwwroot/app; tests give their own.
     /// </summary>
     public Microsoft.Extensions.FileProviders.IFileProvider? AppFiles { get; init; }
+
+    /// <summary>
+    /// DeepL for the pipeline's English (the same client as the title translation). Null turns the pipeline's
+    /// translation off whatever the key.
+    /// </summary>
+    public ITitleTranslator? DeepL { get; init; }
+
+    /// <summary>Where the DeepL key comes from: <c>ARBETSWATCH_DEEPL_KEY</c>; tests give their own.</summary>
+    public Func<string?> DeepLKey { get; init; } = () => Environment.GetEnvironmentVariable(TitleTranslationService.KeyEnvironmentVariable);
 }
 
 /// <summary>
@@ -134,8 +143,9 @@ public static class WebApp
 
             o.AddPolicy(ApiPolicy, context =>
             {
-                // English titles spend the operator's DeepL quota, so they get the tighter budget.
-                var english = context.Request.Query.ContainsKey("english");
+                // English titles and an opened ad's English text spend the operator's DeepL quota, so they get the tighter budget.
+                var english = context.Request.Query.ContainsKey("english") ||
+                    context.Request.Path.Value?.EndsWith("/translate", StringComparison.Ordinal) == true;
                 return PerClient(context, english ? "english" : "api", english ? 60 : 600);
             });
 

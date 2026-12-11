@@ -232,6 +232,20 @@ public sealed partial class PipelineStore : IDisposable
         );
         CREATE INDEX ix_ad_facet_last ON ad_facet (last_publication_utc);
         """,
+
+        // 4: English translations of public ad text (titles and lines of descriptions), so DeepL never gets the same text twice.
+        """
+        -- Keyed by the SHA-256 of the Swedish text: an edited line is a new key and is translated again. Only public ad
+        -- text is ever stored here, never anything the owner wrote.
+        CREATE TABLE translation (
+            hash text PRIMARY KEY,
+            english text NOT NULL,
+            chars integer NOT NULL,
+            created_utc timestamptz NOT NULL,
+            used_utc timestamptz NOT NULL
+        );
+        CREATE INDEX ix_translation_used ON translation (used_utc);
+        """,
     ];
 
     private readonly NpgsqlDataSource _source;
@@ -565,4 +579,7 @@ public static class MetaKeys
     public const string WorkerSeenPrefix = "worker.seen.";
     public const string HideSetting = "setting.hide";
     public const string NoReplyWeeks = "setting.noReplyWeeks";
+
+    /// <summary>What DeepL translates: off, titles, or all (titles and descriptions). Absent means all.</summary>
+    public const string TranslateSetting = "setting.translate";
 }
