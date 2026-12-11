@@ -251,19 +251,26 @@ export function HelpPage() {
             <li>
               <strong>Preview</strong> tries your changes on every ad of the last 30 days (you can change the days) and shows how many would be
               kept, by each search, and how many dropped by which rule, with examples. When some ads' details aren't known yet, it says so and gives
-              the number kept as a range.
+              the number kept as a range. <strong>A preview only counts.</strong> It changes nothing, and its numbers are not ads in To review: no
+              ad arrives there until you save.
             </li>
             <li>
-              <strong>Save.</strong> Only the exact rules you previewed can be saved. From then on, new ads are decided with them.
+              <strong>Save.</strong> Only the exact rules you previewed can be saved. From then on, new ads are decided with them. Saving also{" "}
+              <strong>brings in</strong> the ads of the days you previewed (on unless you switch it off): you land in To review, a bar shows how
+              many ad texts have been read, and the ads that pass appear as they are read, about 25 a minute, the likely matches first.
             </li>
             <li>
-              <strong>Re-run</strong>, if you want earlier ads decided again. Ads already here keep their old decision until you do. A re-run moves
-              ads you haven't acted on and the PC hasn't rated between To review and Filtered out, and brings in earlier ads that now pass.
+              <strong>Re-run</strong>, if you want earlier ads decided again later. Ads already here keep their old decision until you do. A re-run
+              moves ads you haven't acted on and the PC hasn't rated between To review and Filtered out, and brings in earlier ads that now pass.
             </li>
           </ol>
           <p>
-            The first time you save, ads already downloaded are not brought in, only new ones. To start with recent ads, use{" "}
-            <a href={to("/filters/rerun")}>Re-run</a>.
+            Saved filters on their own decide only ads published from then on. If you saved without bringing in, To review says so and offers to
+            bring in the last few days where it stands; <a href={to("/filters/rerun")}>Re-run</a> does the same.
+          </p>
+          <p>
+            An ad's own text is under <strong>About the job</strong> when you open it, right after why it is here. While the text is still being
+            fetched the ad says so, and the text fills in by itself.
           </p>
           <p>
             <strong>Templates</strong> are example searches for common jobs, such as Python developer, warehouse staff or cleaner. They are examples

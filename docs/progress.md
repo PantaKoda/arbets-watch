@@ -415,6 +415,24 @@ git diff origin/main -- src/ArbetsWatch.Desktop → empty
 - Not verified: the migration on the trial server's own database with its saved rules (tested on fresh schemas and by
   storing a schema 1 version directly), Firefox and Safari, a screen reader.
 
+- Then, on 2026-12-11, bringing ads in. In the trial the owner saved eleven searches and found To review empty: saving
+  applied only to new ads, the numbers seen were the preview's, and a separate Re-run was needed. Now saving brings in
+  the previewed days by default ("Also bring in ads from the last 30 days", with the preview's count as the estimate)
+  and lands in To review. There a panel shows "120 of 275 likely matches read", and the list fills by itself as the
+  texts are read. The likely matches (by the mirror's facts) are read first, and every ad is still decided on its own
+  details. To review no longer lists ads still waiting for their details. Empty, To review says which case it is: no
+  filters; ads being read; filters saved but nothing brought in, with a bring-in button; or all caught up. An open ad
+  shows its text under "About the job", right after "Why it is here". While the text is being fetched the ad says so,
+  hurries it and fills it in. The preview and the guide say a preview only counts.
+  Checks: .NET build 0 warnings; Core 316 passed; Web 282 passed, 1 skipped; UI 71 passed; static checks 33
+  passed; contrast 12 themes ok; format and `git diff --check` clean; desktop diff empty. In the built-in browser, on a
+  fresh schema twice (1280 × 800, then 375 × 812): Places Göteborg → Python developer + Warehouse worker → preview
+  49–265 kept → "Save and bring in ads" (30 days) → To review in 2–4 s with "0 of 270 likely matches read" → about 25 ads
+  within 25 s, both searches' labels, no refresh → an ad's 6,000-character text under About the job → an ad at the back
+  of the queue opened directly: "Fetching the ad text…", filled in after 10 s. No console errors.
+  Not verified: the trial server itself, Firefox and Safari, a screen reader, a bring-in running for hours across all of
+  Sweden.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.

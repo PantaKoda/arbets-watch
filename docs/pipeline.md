@@ -117,11 +117,12 @@ pending ─details─► new ─claim─► triaging ─rating─► shortlisted
 - Ads no longer published are flagged (checked every 15 minutes), not moved.
 - Undo returns the owner's last move (skip, applied, prepare, redo, should-have-been-kept).
 
-The interface's lists: **Review** = new, triaging, shortlisted, pending, minus what the hiding setting leaves out
+The interface's lists: **Review** = new, triaging, shortlisted, minus what the hiding setting leaves out
 (strong, then possible, then unrated, then not-a-match; best score, then nearest deadline first); **Papers** =
 approved, generating, ready; **Applied**; **Lists** → Skipped (rejected by the rating or skipped by the owner),
 Filtered out (filtered and duplicate, each with the rule and its sentence), Hidden by rating (what hiding leaves out),
-the weekly check and "no reply" suggestions. The menu is described under "The interface".
+the weekly check and "no reply" suggestions. The menu is described under "The interface". Ads still `pending` are in
+no list (most are dropped once read): To review shows how many wait, and they appear there only once kept.
 
 Without any worker the pipeline is fully usable: ads stay unrated in Review and "Prepare papers" moves them on. Any
 ad in the full list (`/`) can be sent with "Prepare papers" in its details, whatever the rules said.
@@ -172,8 +173,25 @@ renamed, duplicated or removed, with its parts beneath: `/occupations`, `/title`
 before searches (`/app/filters/title`, `/description`, `/occupations`) lead to that part of the one search, or to the
 list of searches when there are several. All pages edit one draft, kept for the browser tab in `sessionStorage` and
 dropped if the saved rules change underneath it; a draft or file in the old shape is read as the server reads it (see
-"Rules"). An "unsaved changes" bar leads to Preview and save; only the exact draft previewed can be saved. Re-run asks
-in a dialog first.
+"Rules"). An "unsaved changes" bar leads to Preview and save; only the exact draft previewed can be saved. The page says
+a preview only counts and puts no ad in To review. Under Save, "Also bring in ads from the last N days" is on, N being
+the days just previewed, with the preview's kept count as the estimate ("This brings about 50–275 ads into To review")
+and the reading time at 25 texts a minute; the button says "Save and bring in ads", and saving lands in To review.
+Switched off, saving only saves and returns to the filters. Re-run asks in a dialog first, then also lands in To review.
+
+**To review while ads come in.** Above the list a panel shows the last bring-in: "120 of 275 likely matches read ·
+about 7 minutes left", with a progress bar, then the count of the other ads still being checked (most go to Filtered
+out). While anything is being read the page asks for the status and the list every 5 seconds, so ads appear without a
+refresh; when nothing is left it stops. Empty, To review says which case it is: no filters saved yet (a link to the
+filters); ads still being read; filters saved but no ads taken in (saved filters decide new ads only), with a "Bring in
+ads from the last N days" button that does it there; or all caught up, with links to Filtered out and Re-run.
+
+**An open ad.** Its own text is under "About the job", right after "Why it is here" (with the search labels), followed
+by its qualifications; employer, place and hours head the page, with the deadline and a Platsbanken link. The text is
+shown as text, never markup. While the details are still being fetched it says "Fetching the ad text…", asks the
+server to read that ad next (`POST /api/pipeline/candidates/<id>/fetch`, still at the usual pace) and looks again every
+5 seconds until the text is there. An ad JobSearch never had, or whose text retention removed, says so and links to
+Platsbanken.
 
 **Lists.** A kept ad carries a label for each search it fitted, in every list and on its page (as text). To review,
 Papers, Applied, Skipped and Hidden by rating can be narrowed to one search; the choice is in the address
@@ -322,10 +340,14 @@ would move if re-run. For the rules that need no fetched text, the preview's kep
 detail fetch then keep (`SearchTests.The_preview_counts_what_saving_and_re_running_then_keep`). Save is enabled only
 after a preview of exactly the current form, and refuses with 409 if someone saved in between.
 
-**Saved rules apply to future ads.** Ads already in the pipeline keep their decision until "Re-run saved rules" for a
-chosen period: it decides again every ad nobody has rated or acted on (new, filtered, duplicate; not corrected), and
-takes in that period's ads that never entered the pipeline (they get details fetched, oldest first, so reposts are
-found as the preview counts them, then decided). The preview's "would change" equals the re-run's count (tested). A
+**Saved rules apply to future ads.** Ads already in the pipeline keep their decision until they are brought in: when
+saving (`bringInDays` on the save, the interface's default) or later with "Re-run saved rules" for a chosen period. A
+bring-in decides again every ad nobody has rated or acted on (new, filtered, duplicate; not corrected), and takes in
+that period's ads that never entered the pipeline. Those get their details fetched and are then decided, as before; the
+order is new: the ads the mirror's facts say would be kept, or whose facts are unknown, are queued a day ahead of the
+rest, so To review fills first (oldest first within each group, so reposts are found as the preview counts them). Every
+ad is still decided on its fetched details, so the preview-equals-re-run promise holds. The bring-in's start and counts
+are kept in `meta` (`bringin.last`) for the progress panel. The preview's "would change" equals the re-run's count (tested). A
 re-run also brings the recorded searches up to date, for example after a search is renamed.
 
 **First start.** Nothing in the cache when rules are first saved becomes a candidate: the feeder starts from the
@@ -347,7 +369,11 @@ Additive; older clients that ignore them keep working.
 |---|---|
 | `GET /api/pipeline/profile` | `profile` is the version in force in schema 2 (a schema 1 version is shown converted). `POST` accepts schema 1 or 2. |
 | `POST /api/pipeline/profile/preview` | `total`: `{ads, kept, unsure, dropped, duplicates, perRule:[{rule,name,count}], perSearch:[{id,name,kept}], factsUnknown, textUnknown, keptSamples}` over every ad of the period. The earlier fields (`evaluated`, `kept`, `perRule`, `wouldChange`, `earlier`, …) still describe the pipeline's own ads. |
-| `GET /api/pipeline/candidates` | Each item has `matchedSearches: [{id,name}]` (empty when dropped or decided before searches). `search=<id>` narrows a list to ads that fitted that search; an ID that isn't one is a 400. |
+| `POST /api/pipeline/profile` | Optional `bringInDays` (1–90): after saving, bring in that many days as a re-run would. The answer then has `bringIn: {changed, added, likely, startedUtc}`; without it, no `bringIn`. A bad number is a 400 and saves nothing. |
+| `POST /api/pipeline/profile/rerun` | Answers `{changed, added, likely, startedUtc}` (`likely` was added: the taken-in ads queued first). |
+| `GET /api/pipeline/status` | `bringIn: {startedUtc, days, changed, added, likely, left, likelyLeft}` for the last bring-in; `left` counts its ads still waiting for details, `likelyLeft` those of the likely matches. Absent before the first. |
+| `POST /api/pipeline/candidates/<id>/fetch` | Body `{}`. Moves an ad still waiting for its details to the front of the queue and wakes the loop; `{waiting}` says whether it was waiting. |
+| `GET /api/pipeline/candidates` | `tab=review` no longer lists `pending` ads. Each item has `matchedSearches: [{id,name}]` (empty when dropped or decided before searches). `search=<id>` narrows a list to ads that fitted that search; an ID that isn't one is a 400. |
 | Data set (`dataset.jsonl`) | `ad.matchedSearches`. `candidates.csv` gains a `matched_searches` column (names joined by "; "). |
 
 ## Feeder
