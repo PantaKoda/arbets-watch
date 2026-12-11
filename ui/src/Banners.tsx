@@ -46,7 +46,7 @@ export function Banners(props: { show: readonly BannerKind[] }) {
                 </>
               }
             >
-              No ads come in until filters are saved. Choose places, preview and save; ads arriving after that show up in To review.
+              No ads come in until filters are saved. Choose places and the kinds of job, preview, and save: saving brings in the ads of the last few days, and new ones follow.
             </Callout>
           </Show>
           <Show when={has("followups") && status().followUps > 0}>

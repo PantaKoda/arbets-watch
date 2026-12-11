@@ -18,15 +18,16 @@ import {
   changedGroups, changedSearches, conceptChoices, conceptRuleName, duplicateSearch, emptySearch, isConceptId, linesToList, listToLines, normalizeProfile,
   placesText, profileFileName, profileKey, profileProblems, removeSearch, ruleSummaries, searchSummary, setAllSweden, setMunicipality, setRegion,
   toggleConcept, toggleWorktime, updateSearch, whenText, wordRuleText, type RuleGroupId,
+  readingTime,
+  MAX_DAYS,
 } from "./logic";
 import { to } from "./nav";
 import { helpHref } from "./Help";
 import { Callout, EmptyState, Facts, Load, PageHeader, Section } from "./Page";
 import { RulesContext, draftSaved, preview, previewDays, setPreview, setPreviewDays, templatesChosen, useRules, type Rules } from "./rules";
 import { failed, formVersion, now, reloadForms, say } from "./state";
-import type { ConceptMode, ConceptRule, ConceptRuleKey, ObservedConcept, PlaceRegion, Places, Preview, PreviewSample, ProfileAnswer, RuleCount, Search } from "./types";
+import type { BringInAnswer, ConceptMode, ConceptRule, ConceptRuleKey, ObservedConcept, PlaceRegion, Places, Preview, PreviewSample, ProfileAnswer, RuleCount, Search } from "./types";
 
-const MAX_DAYS = 90;
 const MAX_IMPORT_BYTES = 64 * 1024;
 
 /** The shared rule groups, in the order the rules run. */
@@ -955,10 +956,16 @@ export function PreviewPage() {
   const navigate = useNavigate();
   const [note, setNote] = createSignal("");
   const [running, setRunning] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
+  // Saving brings in the ads of the period just previewed, unless switched off or given another number of days.
+  const [bringIn, setBringIn] = createSignal(true);
+  const [bringDaysOwn, setBringDaysOwn] = createSignal<number | undefined>();
+  const bringDays = () => bringDaysOwn() ?? preview()?.result.days ?? previewDays();
+  const bringValid = () => !bringIn() || (Number.isInteger(bringDays()) && bringDays() >= 1 && bringDays() <= MAX_DAYS);
   const key = () => profileKey(rules.current());
   const problems = () => profileProblems(rules.current());
   const fresh = () => preview()?.key === key();
-  const canSave = () => problems().length === 0 && fresh() && (rules.dirty() || rules.version() === 0);
+  const canSave = () => problems().length === 0 && fresh() && (rules.dirty() || rules.version() === 0) && bringValid() && !saving();
   const changed = () => changedGroups(rules.saved(), rules.current());
   const searchChanges = () => changedSearches(rules.saved(), rules.current());
 
@@ -977,20 +984,35 @@ export function PreviewPage() {
 
   const save = async () => {
     if (!canSave()) return;
+    setSaving(true);
     try {
-      const answer = await api<{ version: number }>("/api/pipeline/profile", {
+      const days = bringIn() ? bringDays() : undefined;
+      const answer = await api<{ version: number; bringIn?: BringInAnswer }>("/api/pipeline/profile", {
         profile: rules.current(),
         baseVersion: rules.version(),
         note: note().trim() === "" ? undefined : note().trim(),
+        bringInDays: days,
       });
-      say(`Saved as filters version ${answer.version}. New ads are decided with them; re-run to apply them to earlier ones.`);
       setNote("");
       draftSaved();
       reloadForms();
-      navigate(to("/filters"));
+      if (answer.bringIn) {
+        const b = answer.bringIn;
+        say(
+          b.added + b.changed > 0
+            ? `Saved as filters version ${answer.version}. Bringing in the ads of the last ${days} days: they appear here as their texts are read.`
+            : `Saved as filters version ${answer.version}. No ads from the last ${days} days were left to bring in.`,
+        );
+        navigate(to("/review"));
+      } else {
+        say(`Saved as filters version ${answer.version}. They decide new ads from now on; bring in earlier ones from Filters → Re-run.`);
+        navigate(to("/filters"));
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) say(error.message, { error: true });
       else failed(error);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1004,7 +1026,7 @@ export function PreviewPage() {
       <PageHeader
         title="Preview and save"
         back={{ href: to("/filters"), label: "Filters" }}
-        lead="See what the rules would have done to recent ads. Nothing changes until you save, and only a previewed version can be saved."
+        lead="A preview only counts: it shows what the rules would do to recent ads, changes nothing and puts no ads in To review. Save to use the rules; only a previewed version can be saved."
       />
       <Show
         when={rules.dirty() || rules.version() === 0}
@@ -1098,10 +1120,31 @@ export function PreviewPage() {
             <span class="field-label">What changed (optional)</span>
             <input type="text" maxlength="200" value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
           </label>
+          <div class="bring-in-choice">
+            <label class="check-row">
+              <input type="checkbox" checked={bringIn()} onChange={(e) => setBringIn(e.currentTarget.checked)} />
+              <span>Also bring in ads from the last</span>
+            </label>
+            <input
+              class="days-input"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max={MAX_DAYS}
+              aria-label="Days to bring in"
+              disabled={!bringIn()}
+              value={bringDays()}
+              onInput={(e) => setBringDaysOwn(Number.parseInt(e.currentTarget.value, 10))}
+            />
+            <span>days</span>
+          </div>
+          <p class="field-hint">
+            <BringInHint on={bringIn()} days={bringDays()} valid={bringValid()} preview={fresh() ? preview()?.result : undefined} />
+          </p>
           <div class="actions">
             <button type="button" class="button primary" disabled={!canSave()} onClick={save}>
               <Icon name="check" size={16} />
-              Save these filters
+              {saving() ? "Saving…" : bringIn() ? "Save and bring in ads" : "Save these filters"}
             </button>
             <button type="button" class="button quiet" onClick={() => rules.discard()}>
               Discard changes
@@ -1116,6 +1159,40 @@ export function PreviewPage() {
 
 function n(value: number): string {
   return value.toLocaleString("sv-SE");
+}
+
+/**
+ * What saving will do about earlier ads. With a bring-in over the period just previewed, the preview's total says about
+ * how many end up in To review, and how long reading their texts takes.
+ */
+function BringInHint(props: { on: boolean; days: number; valid: boolean; preview: Preview | undefined }) {
+  const t = () => props.preview?.total;
+  const sameDays = () => props.preview !== undefined && props.preview.days === props.days;
+  const kept = () => {
+    const total = t();
+    if (!total) return "";
+    return total.unsure > 0 ? `${n(total.kept - total.unsure)}–${n(total.kept)}` : n(total.kept);
+  };
+  return (
+    <Show
+      when={props.on}
+      fallback={<>Saved filters decide only ads published from now on. To review stays as it is until new ads arrive, or until you bring in earlier ones.</>}
+    >
+      <Show when={props.valid} fallback={<>Bring in 1 to {MAX_DAYS} days.</>}>
+        <Show
+          when={sameDays() && t()}
+          fallback={<>Ads of the last {props.days} days that pass are taken into To review. Preview {props.days} days to see about how many.</>}
+        >
+          {(total) => (
+            <>
+              This brings about {kept()} {total().kept === 1 ? "ad" : "ads"} into To review, as the preview counted. You land there and they appear as their texts are
+              read ({readingTime(total().kept) || "at once"}). Ads you already acted on stay where they are.
+            </>
+          )}
+        </Show>
+      </Show>
+    </Show>
+  );
 }
 
 /**
@@ -1174,7 +1251,8 @@ function PreviewView(props: { p: Preview; stale: boolean }) {
         </div>
       </div>
       <p class="muted small">
-        Every ad of the period counted once, with every rule, as a save and re-run would decide it.
+        Counted only: none of these ads is in To review until you save and bring them in. Every ad of the period is counted once, with every rule, as
+        saving would decide it.
         <Show when={t().duplicates > 0}> {n(t().duplicates)} more would be marked as reposts.</Show>
       </p>
       <Show when={notes().length > 0}>
@@ -1232,14 +1310,16 @@ function Samples(props: { title: string; samples: PreviewSample[] }) {
 
 export function RerunPage() {
   const rules = useRules();
+  const navigate = useNavigate();
   const [days, setDays] = createSignal(30);
   const valid = () => Number.isInteger(days()) && days() >= 1 && days() <= MAX_DAYS;
 
   const rerun = async () => {
     try {
-      const answer = await api<{ changed: number; added: number }>("/api/pipeline/profile/rerun", { days: days() });
-      say(`${answer.changed} ads moved, ${answer.added} earlier ads taken in (their details are being fetched).`);
+      const answer = await api<BringInAnswer>("/api/pipeline/profile/rerun", { days: days() });
+      say(`${answer.changed} ads moved, ${answer.added} earlier ads taken in: those that pass appear in To review as their texts are read.`);
       reloadForms();
+      navigate(to("/review"));
     } catch (error) {
       failed(error);
     }

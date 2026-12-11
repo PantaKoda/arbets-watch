@@ -130,6 +130,27 @@ export interface Status {
   lastExportUtc?: string;
   unexportedChanges: boolean;
   workers: Record<string, string | undefined>;
+  /** The last bring-in (a re-run, alone or with a save) and how many of its ads still wait for their text. */
+  bringIn?: BringIn;
+}
+
+export interface BringIn {
+  startedUtc: string;
+  days: number;
+  changed: number;
+  added: number;
+  /** Taken in ads the mirror's facts say would be kept (or can't tell): their texts are read first. */
+  likely: number;
+  left: number;
+  likelyLeft: number;
+}
+
+/** What saving (with a bring-in) or a re-run answers. */
+export interface BringInAnswer {
+  changed: number;
+  added: number;
+  likely: number;
+  startedUtc: string;
 }
 
 export type HideMode = "off" | "no" | "below";

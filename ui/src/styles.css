@@ -2812,3 +2812,115 @@ html {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm);
 }
+
+/* ---- Bringing in ads -------------------------------------------------------------------------------------------- */
+
+/* The choice under Save: "Also bring in ads from the last [30] days". */
+.bring-in-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.bring-in-choice .check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.bring-in-choice .days-input {
+  width: 5.5rem;
+}
+
+/* To review while ads come in: how far the reading has come. */
+.bring-in {
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.bring-in p {
+  margin: 0;
+}
+
+.bring-in > * + * {
+  margin-top: var(--space-2);
+}
+
+.bring-in-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
+.bring-in-title .icon {
+  color: var(--accent-ink);
+}
+
+.bring-in-bar {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--surface-sunken);
+  accent-color: var(--accent);
+}
+
+.bring-in-bar::-webkit-progress-bar {
+  background: var(--surface-sunken);
+}
+
+.bring-in-bar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--radius-full);
+}
+
+.bring-in-bar::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: var(--radius-full);
+}
+
+/* The empty To review's own bring-in. */
+.bring-in-form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.bring-in-form input {
+  width: 5.5rem;
+}
+
+.actions.center {
+  justify-content: center;
+}
+
+.fetching {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon.spin {
+    animation: spin 1.6s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

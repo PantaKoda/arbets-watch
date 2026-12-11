@@ -4,18 +4,20 @@
 import type { JSX } from "@solidjs/web";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import { Pagination, PaginationEllipsis, PaginationItem, PaginationLink, PaginationList, PaginationNext, PaginationPrevious } from "@ui-sdk/solid/pagination";
-import { Errored, For, Loading, Show, createMemo, createSignal } from "solid-js";
+import { Errored, For, Loading, Match, Show, Switch, createMemo, createSignal, onSettled } from "solid-js";
 import { runAction } from "./actions";
 import { AdDetail, SearchBadges } from "./AdDetail";
 import { api } from "./api";
 import { Banners, type BannerKind } from "./Banners";
 import { Icon, type IconName } from "./Icon";
-import { actionLabel, actionsFor, ageText, dateText, deadlineText, isSearchId, pageFrom, ratingText, stateLabel, todayIso, whenText } from "./logic";
+import {
+  MAX_DAYS, actionLabel, actionsFor, ageText, bringInView, dateText, deadlineText, isSearchId, pageFrom, ratingText, reviewEmpty, stateLabel, todayIso, whenText,
+} from "./logic";
 import { to } from "./nav";
-import { EmptyState, Load, PageHeader } from "./Page";
+import { EmptyState, Load, LoadingBlock, PageHeader } from "./Page";
 import { useStatus } from "./Shell";
-import { act, epoch, failed, now, reload, say, tick } from "./state";
-import type { CandidateItem, CandidatePage, Check, FollowUps, ProfileAnswer, SearchMatch } from "./types";
+import { act, epoch, failed, now, poll, reload, reloadForms, say, tick } from "./state";
+import type { BringInAnswer, CandidateItem, CandidatePage, Check, FollowUps, ProfileAnswer, SearchMatch } from "./types";
 
 export const PAGE_SIZE = 25;
 
@@ -145,6 +147,9 @@ export function ListScreen(props: { list: ListDef }) {
         <>
           <PageHeader title={props.list.title} lead={props.list.lead} />
           <Banners show={props.list.banners} />
+          <Show when={props.list.tab === "review"}>
+            <BringInPanel />
+          </Show>
           <Show when={props.list.tab !== "filtered"}>
             <SearchFilter path={props.list.path} selected={only()} />
           </Show>
@@ -218,9 +223,16 @@ function AdList(props: { list: ListDef; page: number; search: string | undefined
                   </EmptyState>
                 }
               >
-                <EmptyState icon={props.list.icon} title={props.list.empty.title} action={props.list.empty.action && <a class="button" href={props.list.empty.action.href}>{props.list.empty.action.label}</a>}>
-                  {props.list.empty.text}
-                </EmptyState>
+                <Show
+                  when={props.list.tab === "review"}
+                  fallback={
+                    <EmptyState icon={props.list.icon} title={props.list.empty.title} action={props.list.empty.action && <a class="button" href={props.list.empty.action.href}>{props.list.empty.action.label}</a>}>
+                      {props.list.empty.text}
+                    </EmptyState>
+                  }
+                >
+                  <ReviewEmptyState />
+                </Show>
               </Show>
             }
           >
@@ -240,6 +252,152 @@ function AdList(props: { list: ListDef; page: number; search: string | undefined
         </Errored>
       </Show>
     </Load>
+  );
+}
+
+/** How often To review checks for newly read ads while a bring-in is under way. */
+const BRING_IN_POLL_MS = 5_000;
+
+/**
+ * While ads are being brought in (or new ones read), how far it has come. The likely matches are read first; the page
+ * updates itself every few seconds until the reading is done, so the list fills without a refresh.
+ */
+function BringInPanel() {
+  const status = useStatus();
+  const view = () => bringInView(status().bringIn, status().states?.pending ?? 0);
+  onSettled(() => {
+    const timer = setInterval(() => {
+      let active = false;
+      try {
+        active = view()?.active ?? false;
+      } catch {
+        active = false;
+      }
+
+      if (active && document.visibilityState === "visible") poll();
+    }, BRING_IN_POLL_MS);
+    return () => clearInterval(timer);
+  });
+
+  return (
+    <Errored fallback={null}>
+      <Loading fallback={null}>
+        <Show when={view()}>
+          {(v) => (
+            <section class="bring-in" aria-labelledby="bring-in-title">
+              <p class="bring-in-title" id="bring-in-title" aria-live="polite">
+                <Icon name="refresh" size={16} class="spin" />
+                {v().title}
+              </p>
+              <Show when={v().of > 0}>
+                <progress class="bring-in-bar" max={v().of} value={v().done} aria-label={`${v().done} of ${v().of} read`} />
+              </Show>
+              <p class="small">{v().line}</p>
+              <Show when={v().more}>
+                <p class="muted small">{v().more}</p>
+              </Show>
+            </section>
+          )}
+        </Show>
+      </Loading>
+    </Errored>
+  );
+}
+
+/** Why To review is empty, and what to do about it. */
+function ReviewEmptyState() {
+  const status = useStatus();
+  return (
+    <Errored
+      fallback={
+        <EmptyState icon="inbox" title="Nothing to review">
+          New ads that pass your filters show up here.
+        </EmptyState>
+      }
+    >
+      <Loading fallback={<LoadingBlock rows={2} />}>
+        <Switch>
+          <Match when={reviewEmpty(status()) === "no-filters"}>
+            {/* The first-run notice above says what to do; this only says why the list is empty. */}
+            <EmptyState icon="filter" title="Nothing here until filters are saved">
+              To review lists the ads your filters keep.
+            </EmptyState>
+          </Match>
+          <Match when={reviewEmpty(status()) === "bringing-in"}>
+            <EmptyState icon="refresh" title="Bringing in ads…">
+              Ads that pass your filters appear here as their texts are read; this page updates by itself.
+            </EmptyState>
+          </Match>
+          <Match when={reviewEmpty(status()) === "nothing-in"}>
+            <EmptyState icon="inbox" title={status().bringIn ? "No ads found to bring in" : "Your filters are saved, but no ads are in yet"} action={<BringInForm />}>
+              <Show
+                when={status().bringIn}
+                fallback={<>Saved filters decide new ads as they are published. Ads published before you saved come in only when you bring them in.</>}
+              >
+                {(b) => (
+                  <>
+                    The last bring-in looked at the last {b().days} days and found no ads in your places and hours. New ads appear here as they are published, or try a
+                    longer period.
+                  </>
+                )}
+              </Show>
+            </EmptyState>
+          </Match>
+          <Match when={reviewEmpty(status()) === "caught-up"}>
+            <EmptyState
+              icon="check"
+              title="All caught up"
+              action={
+                <div class="actions center">
+                  <Show when={(status().tabs.filtered ?? 0) > 0}>
+                    <a class="button" href={to("/lists/filtered")}>
+                      See what was filtered out
+                    </a>
+                  </Show>
+                  <a class="button quiet" href={to("/filters/rerun")}>
+                    Bring in earlier ads
+                  </a>
+                </div>
+              }
+            >
+              No new ads are waiting: you have acted on every ad your filters kept. New ads that pass show up here as they are published.
+            </EmptyState>
+          </Match>
+        </Switch>
+      </Loading>
+    </Errored>
+  );
+}
+
+/** "Bring in ads from the last N days" in place: the saved filters decide them, and the progress shows above. */
+function BringInForm() {
+  const [days, setDays] = createSignal(30);
+  const [busy, setBusy] = createSignal(false);
+  const valid = () => Number.isInteger(days()) && days() >= 1 && days() <= MAX_DAYS;
+  const go = async () => {
+    if (!valid()) return;
+    setBusy(true);
+    try {
+      const answer = await api<BringInAnswer>("/api/pipeline/profile/rerun", { days: days() });
+      say(answer.added + answer.changed > 0 ? `Bringing in ${answer.added} ads from the last ${days()} days.` : `No ads from the last ${days()} days to bring in.`);
+      reloadForms();
+    } catch (error) {
+      failed(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="bring-in-form">
+      <label class="field inline">
+        <span class="field-label">Days</span>
+        <input type="number" inputmode="numeric" min="1" max={MAX_DAYS} value={days()} onInput={(e) => setDays(Number.parseInt(e.currentTarget.value, 10))} />
+      </label>
+      <button type="button" class="button primary" disabled={!valid() || busy()} onClick={go}>
+        <Icon name="refresh" size={16} />
+        {busy() ? "Bringing in…" : `Bring in ads from the last ${valid() ? days() : "…"} days`}
+      </button>
+    </div>
   );
 }
 

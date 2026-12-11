@@ -1,6 +1,6 @@
 // One ad: what it is, what you can do with it, its papers, history, decisions and ratings, and the ad's own text.
 // Everything here came from the ad or from a worker: text only.
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
 import { runAction } from "./actions";
 import { api } from "./api";
 import { History } from "./History";
@@ -13,10 +13,39 @@ import { Facts, Load } from "./Page";
 import { act, epoch, now, say } from "./state";
 import type { CandidateDetail, DecisionRecord, SearchMatch } from "./types";
 
+/** How often an open ad whose text is still being fetched looks again. */
+const TEXT_POLL_MS = 5_000;
+
+/** Ads already moved to the front of the queue in this visit: asking once is enough. */
+const hurried = new Set<string>();
+
 export function AdDetail(props: { id: string; fromCheck?: boolean; back: { href: string; label: string } }) {
+  const [again, setAgain] = createSignal(0);
   const detail = createMemo(async () => {
     epoch();
+    again();
     return api<CandidateDetail>(`/api/pipeline/candidates/${encodeURIComponent(props.id)}`);
+  });
+
+  // While its text is on its way, the ad asks to be read next and looks again every few seconds.
+  onSettled(() => {
+    const timer = setInterval(() => {
+      let waiting = false;
+      try {
+        waiting = detail().detailsStatus === "pending";
+      } catch {
+        waiting = false;
+      }
+
+      if (!waiting || document.visibilityState !== "visible") return;
+      if (!hurried.has(props.id)) {
+        hurried.add(props.id);
+        void api(`/api/pipeline/candidates/${encodeURIComponent(props.id)}/fetch`, {}).catch(() => hurried.delete(props.id));
+      }
+
+      setAgain((a) => a + 1);
+    }, TEXT_POLL_MS);
+    return () => clearInterval(timer);
   });
 
   return (
@@ -127,10 +156,11 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
         </Show>
       </section>
 
+      <AboutTheJob d={props.d} />
       <History id={item().id} state={item().state} events={props.d.events} />
       <Decisions decisions={props.d.decisions} />
       <Ratings d={props.d} />
-      <Job d={props.d} />
+      <JobFacts d={props.d} />
     </>
   );
 }
@@ -348,7 +378,76 @@ function Ratings(props: { d: CandidateDetail }) {
   );
 }
 
-function Job(props: { d: CandidateDetail }) {
+/** The ad's own text and its listed qualifications, near the top: it is what a person reads to decide. */
+function AboutTheJob(props: { d: CandidateDetail }) {
+  return (
+    <>
+      <section class="detail-section">
+        <h2>About the job</h2>
+        <Show when={props.d.description} fallback={<NoText d={props.d} />}>
+          {(text) => <p class="pre prose">{text()}</p>}
+        </Show>
+      </section>
+      <Show when={props.d.requirements.length > 0}>
+        <section class="detail-section">
+          <h2>Qualifications</h2>
+          <ul class="plain-list">
+            <For each={props.d.requirements}>
+              {(r) => (
+                <li class="requirement">
+                  <span class="muted small">{r.category}</span>
+                  <span>
+                    {r.label} <span class={r.required ? "badge urgent" : "badge plain"}>{r.required ? "Required" : "Merit"}</span>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
+      </Show>
+    </>
+  );
+}
+
+/** Why there is no text: still being fetched (it fills in by itself), never available, or removed by retention. */
+function NoText(props: { d: CandidateDetail }) {
+  const link = () => adLink(props.d.item.url);
+  const onPlatsbanken = () => (
+    <Show when={link()}>
+      {(href) => (
+        <>
+          {" "}
+          <a href={href()} target="_blank" rel="noopener noreferrer">
+            Read it on Platsbanken
+          </a>
+          .
+        </>
+      )}
+    </Show>
+  );
+  return (
+    <Show
+      when={props.d.detailsStatus === "pending"}
+      fallback={
+        <p class="muted">
+          {props.d.textDropped
+            ? "The text was removed by retention."
+            : props.d.detailsStatus === "missing"
+              ? "JobSearch doesn't have this ad's text."
+              : "No text stored for this ad."}
+          {onPlatsbanken()}
+        </p>
+      }
+    >
+      <p class="muted fetching" role="status">
+        <Icon name="refresh" size={14} class="spin" />
+        Fetching the ad text… It appears here by itself in a moment.{onPlatsbanken()}
+      </p>
+    </Show>
+  );
+}
+
+function JobFacts(props: { d: CandidateDetail }) {
   const yesNo = (value: boolean | undefined) => (value === true ? "Required" : value === false ? "Not required" : undefined);
   const rows = createMemo(() => {
     const d = props.d;
@@ -371,38 +470,10 @@ function Job(props: { d: CandidateDetail }) {
   });
 
   return (
-    <>
-      <section class="detail-section">
-        <h2>The job</h2>
-        <Facts rows={rows()} />
-      </section>
-      <Show when={props.d.requirements.length > 0}>
-        <section class="detail-section">
-          <h2>Qualifications</h2>
-          <ul class="plain-list">
-            <For each={props.d.requirements}>
-              {(r) => (
-                <li class="requirement">
-                  <span class="muted small">{r.category}</span>
-                  <span>
-                    {r.label} <span class={r.required ? "badge urgent" : "badge plain"}>{r.required ? "Required" : "Merit"}</span>
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </section>
-      </Show>
-      <section class="detail-section">
-        <h2>About the job</h2>
-        <Show
-          when={props.d.description}
-          fallback={<p class="muted">{props.d.textDropped ? "The text was removed by retention; open the ad on Platsbanken." : "No text stored."}</p>}
-        >
-          {(text) => <p class="pre prose">{text()}</p>}
-        </Show>
-      </section>
-    </>
+    <section class="detail-section">
+      <h2>The job</h2>
+      <Facts rows={rows()} />
+    </section>
   );
 }
 

@@ -1,5 +1,7 @@
 // Pure helpers: no DOM, no network. Unit-tested in logic.test.ts.
 import type {
+  BringIn,
+  Status,
   CandidateItem, ConceptRule, ConceptRuleKey, KeywordRule, ObservedConcept, Places, Profile, PrunePlan, RetentionPolicy, Search, SearchConceptKey, SharedConceptKey,
 } from "./types";
 
@@ -20,7 +22,7 @@ export type TabId = (typeof TABS)[number]["id"];
 
 /** Mirrors the server's tab definitions (States.Tabs), only to say where an ad went after an action. */
 const TAB_STATES: Record<Exclude<TabId, "hidden">, string[]> = {
-  review: ["new", "triaging", "shortlisted", "pending"],
+  review: ["new", "triaging", "shortlisted"],
   progress: ["approved", "generating", "ready"],
   applied: ["applied"],
   rejected: ["rejected", "skipped"],
@@ -802,4 +804,86 @@ export function profileFileName(version: number, nowMs: number): string {
 /** ARIA state attributes take "true"/"false", not booleans. */
 export function aria(on: boolean): "true" | "false" {
   return on ? "true" : "false";
+}
+
+// ---- Bringing in ads ---------------------------------------------------------------------------------------------
+
+/** The most days a preview, re-run or bring-in covers (PipelineApi.MaxDays). */
+export const MAX_DAYS = 90;
+
+/** How many ad texts the server reads a minute (PipelineService.DetailsPerPass per one-minute pass). */
+export const TEXTS_PER_MINUTE = 25;
+
+/** About how long reading this many texts takes, in words. */
+export function readingTime(count: number): string {
+  const minutes = Math.ceil(count / TEXTS_PER_MINUTE);
+  if (count <= 0) return "";
+  if (minutes <= 1) return "about a minute";
+  if (minutes < 90) return `about ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  return `about ${hours} hours`;
+}
+
+export interface BringInView {
+  /** Still reading texts, so the page should update itself. */
+  active: boolean;
+  title: string;
+  /** The progress bar: how many of how many. */
+  done: number;
+  of: number;
+  line: string;
+  more?: string;
+}
+
+/**
+ * The progress of a bring-in, in words. The likely matches are read first and are what the person waits for; the rest
+ * (which the filters will most likely drop) are read after, for Filtered out. Null when there is nothing to show.
+ */
+export function bringInView(b: BringIn | undefined, pendingNow: number): BringInView | null {
+  const sv = (x: number) => x.toLocaleString("sv-SE");
+  if (b && b.left > 0) {
+    const others = b.added - b.likely;
+    if (b.likelyLeft > 0) {
+      return {
+        active: true,
+        title: `Bringing in ads from the last ${b.days} days`,
+        done: b.likely - b.likelyLeft,
+        of: b.likely,
+        line: `${sv(b.likely - b.likelyLeft)} of ${sv(b.likely)} likely matches read · ${readingTime(b.likelyLeft)} left. Those that pass your filters appear below as they are read.`,
+        more: others > 0 ? `Then ${sv(others)} more ${others === 1 ? "ad is" : "ads are"} checked; your filters will most likely drop them, into Filtered out.` : undefined,
+      };
+    }
+    return {
+      active: true,
+      title: "The likely matches are in",
+      done: b.added - b.left,
+      of: b.added,
+      line: `Checking the other ${sv(b.left)} ${b.left === 1 ? "ad" : "ads"} from the last ${b.days} days (${readingTime(b.left)}); most will go to Filtered out.`,
+    };
+  }
+
+  if (pendingNow > 0) {
+    return {
+      active: true,
+      title: "Reading new ads",
+      done: 0,
+      of: 0,
+      line: `${sv(pendingNow)} ${pendingNow === 1 ? "ad waits" : "ads wait"} for ${pendingNow === 1 ? "its" : "their"} text to be read; those that pass your filters appear here.`,
+    };
+  }
+
+  return null;
+}
+
+export type ReviewEmpty = "no-filters" | "bringing-in" | "nothing-in" | "caught-up";
+
+/**
+ * Why To review is empty: no filters saved yet; ads still being read; filters saved but no ads taken in (saved filters
+ * apply to new ads only, so recent ones must be brought in); or everything has been looked at.
+ */
+export function reviewEmpty(status: Pick<Status, "profileVersion" | "states" | "bringIn">): ReviewEmpty {
+  if (status.profileVersion === 0) return "no-filters";
+  if ((status.states?.pending ?? 0) > 0 || (status.bringIn?.left ?? 0) > 0) return "bringing-in";
+  const taken = Object.entries(status.states ?? {}).reduce((sum, [state, count]) => (state === "pending" ? sum : sum + count), 0);
+  return taken === 0 ? "nothing-in" : "caught-up";
 }

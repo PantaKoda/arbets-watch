@@ -97,10 +97,17 @@ test("a rule page edits the draft; the unsaved bar leads to a preview of exactly
   await until(() => expect(bodyOf(fetch, "/api/pipeline/profile/preview")?.profile.worktime).toEqual(["full"]));
   await until(() => expect(document.querySelector(".stat-value")?.textContent).toBe("40"));
 
+  // Saving brings in the previewed period unless switched off; switched off, it only saves and returns to the filters.
+  expect(document.querySelector(".field-hint")?.textContent).toContain("This brings about 40 ads into To review");
+  const bring = document.querySelector<HTMLInputElement>(".bring-in-choice input[type=checkbox]")!;
+  expect(bring.checked).toBe(true);
+  bring.click();
+  await until(() => expect(document.body.textContent).toContain("Saved filters decide only ads published from now on"));
   const save = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Save these filters"))!;
   expect(save.disabled).toBe(false);
   save.click();
   await until(() => expect(bodyOf(fetch, "/api/pipeline/profile")).toMatchObject({ baseVersion: 0, profile: { worktime: ["full"] } }));
+  expect(bodyOf(fetch, "/api/pipeline/profile").bringInDays).toBeUndefined();
   await until(() => expect(history.get()).toBe("/app/filters"));
   expect(sessionStorage.getItem("arbetswatch.rulesDraft")).toBeNull();
 });
