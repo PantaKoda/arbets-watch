@@ -10,7 +10,7 @@ import { AdScreen, CheckScreen, LISTS, ListScreen, NoReplyScreen } from "./Lists
 import { BASE } from "./nav";
 import { ApplicationsPage, HidingPage, PreferencesPage, VersionsPage } from "./Rating";
 import { NotFoundPage, SectionPage, StartPage } from "./Sections";
-import { AppearancePage, DownloadsPage, PcPage, StoragePage } from "./SettingsPages";
+import { AppearancePage, DownloadsPage, EnglishPage, PcPage, StoragePage } from "./SettingsPages";
 import { Shell } from "./Shell";
 
 export const routes = defineRoutes([
@@ -58,6 +58,7 @@ export const routes = defineRoutes([
   { path: "/settings", component: () => <SectionPage id="settings" /> },
   { path: "/settings/appearance", component: AppearancePage },
   { path: "/settings/applications", component: ApplicationsPage },
+  { path: "/settings/english", component: EnglishPage },
   { path: "/settings/storage", component: StoragePage },
   { path: "/settings/downloads", component: DownloadsPage },
   { path: "/settings/pc", component: PcPage },

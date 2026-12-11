@@ -9,6 +9,7 @@ import { runAction } from "./actions";
 import { AdDetail, SearchBadges } from "./AdDetail";
 import { api } from "./api";
 import { Banners, type BannerKind } from "./Banners";
+import { adLanguage, shownTitle } from "./english";
 import { Icon, type IconName } from "./Icon";
 import {
   MAX_DAYS, actionLabel, actionsFor, ageText, bringInView, dateText, deadlineText, isSearchId, pageFrom, ratingText, reviewEmpty, stateLabel, todayIso, whenText,
@@ -462,7 +463,10 @@ export function AdRow(props: { item: CandidateItem; href: string; selected?: boo
     <li class="ad-row" data-state={props.item.state} data-selected={props.selected ? "" : undefined}>
       <a class="ad-row-link" href={props.href} aria-current={props.selected ? "page" : undefined}>
         <span class="ad-row-top">
-          <span class="ad-title">{props.item.headline}</span>
+          {/* English when chosen and translated; the original is the tooltip. */}
+          <span class="ad-title" lang={shownTitle(props.item, adLanguage()).lang} title={shownTitle(props.item, adLanguage()).original}>
+            {shownTitle(props.item, adLanguage()).text}
+          </span>
           <span class="ad-when">{whenText(props.item.publishedUtc, now())}</span>
         </span>
         <Show when={meta()}>

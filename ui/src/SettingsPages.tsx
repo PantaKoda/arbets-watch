@@ -11,7 +11,7 @@ import { Callout, Facts, Load, PageHeader, Section } from "./Page";
 import { useStatus } from "./Shell";
 import { download, epoch, failed, now, reload, say } from "./state";
 import { DARK_THEMES, LIGHT_THEMES, setThemeChoice, themeChoice, type Mode, type ThemeInfo } from "./theme";
-import type { PrunePlan, RetentionPolicy, Storage } from "./types";
+import type { PrunePlan, RetentionPolicy, Storage, TranslationMode, TranslationSetting } from "./types";
 
 // ---- Appearance --------------------------------------------------------------------------------------------------
 
@@ -396,6 +396,127 @@ export function PcPage() {
           />
         </Section>
       </Load>
+    </>
+  );
+}
+
+// ---- English -----------------------------------------------------------------------------------------------------
+
+const TRANSLATION_MODES: { value: TranslationMode; label: string; hint: string }[] = [
+  { value: "off", label: "Off", hint: "Everything in Swedish, as published. Nothing is sent to DeepL." },
+  { value: "titles", label: "Titles only", hint: "Titles in the lists and the ad in English; an opened ad's text in Swedish." },
+  {
+    value: "all",
+    label: "Titles and descriptions",
+    hint: "Titles, and an ad's text when you open it. Texts are translated only when opened, and the same text never twice.",
+  },
+];
+
+export function EnglishPage() {
+  const setting = createMemo(async () => {
+    epoch();
+    return api<TranslationSetting>("/api/pipeline/translation");
+  });
+  return (
+    <>
+      <PageHeader
+        title="English"
+        back={{ href: to("/settings"), label: "Settings" }}
+        lead="Ads translated from Swedish to English by DeepL. Each ad has a switch back to the original Swedish. Filters and searches still match the Swedish."
+      />
+      <Load rows={4}>
+        <EnglishForm current={setting()} />
+      </Load>
+    </>
+  );
+}
+
+function EnglishForm(props: { current: TranslationSetting }) {
+  const [mode, setMode] = createSignal<TranslationMode>(() => props.current.mode);
+  const [saving, setSaving] = createSignal(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api("/api/pipeline/translation", { mode: mode() });
+      say("English setting saved.");
+      reload();
+    } catch (error) {
+      failed(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div class="stack">
+      <Show when={!props.current.available}>
+        <Callout tone="info" title="No DeepL key on the server">
+          Translation needs a DeepL key: set ARBETSWATCH_DEEPL_KEY in the server's environment and restart it. Until then ads show in Swedish.
+        </Callout>
+      </Show>
+      <Show when={props.current.available && props.current.health === "quota"}>
+        <Callout tone="warn" title="This month's characters are used up">
+          Ads show in Swedish until DeepL's month starts again. Translations already made still show.
+        </Callout>
+      </Show>
+      <Show when={props.current.available && props.current.health === "invalid"}>
+        <Callout tone="danger" title="DeepL refused the key">
+          Check ARBETSWATCH_DEEPL_KEY on the server and restart it. Ads show in Swedish meanwhile.
+        </Callout>
+      </Show>
+      <Section title="Translate">
+        <div role="radiogroup" aria-label="Translate" class="option-list">
+          <For each={TRANSLATION_MODES}>
+            {(m) => (
+              <label class="option-card" data-disabled={props.current.available ? undefined : ""}>
+                <input
+                  type="radio"
+                  name="translate"
+                  value={m.value}
+                  checked={mode() === m.value}
+                  disabled={!props.current.available}
+                  onChange={() => setMode(m.value)}
+                />
+                <span>
+                  <strong>{m.label}</strong>
+                  <span class="muted small block">{m.hint}</span>
+                </span>
+              </label>
+            )}
+          </For>
+        </div>
+        <div class="actions">
+          <button type="button" class="button primary" disabled={!props.current.available || saving() || mode() === props.current.mode} onClick={save}>
+            {saving() ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </Section>
+      <Show when={props.current.available}>
+        <Section title="This month at DeepL">
+          <Show
+            when={props.current.usage}
+            fallback={<p class="muted small">DeepL didn't say how much is used: it may be unreachable just now, or the key was refused.</p>}
+          >
+            {(u) => <UsageView used={u().used} limit={u().limit} />}
+          </Show>
+        </Section>
+      </Show>
+    </div>
+  );
+}
+
+function UsageView(props: { used: number; limit: number }) {
+  const share = () => (props.limit > 0 ? Math.min(100, Math.round((props.used / props.limit) * 100)) : 0);
+  return (
+    <>
+      <p>
+        {props.used.toLocaleString("sv-SE")} of {props.limit > 0 ? props.limit.toLocaleString("sv-SE") : "unlimited"} characters
+        {props.limit > 0 ? ` (${share()} %)` : ""}
+      </p>
+      <Show when={props.limit > 0}>
+        <progress class="usage-bar" max={props.limit} value={Math.min(props.used, props.limit)} aria-label="DeepL characters used this month" />
+      </Show>
+      <p class="muted small">A free DeepL key has 500 000 characters a month. Only ad titles and texts are sent, never anything you wrote.</p>
     </>
   );
 }

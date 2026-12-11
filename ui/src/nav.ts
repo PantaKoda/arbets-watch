@@ -87,6 +87,7 @@ export const NAV: readonly NavEntry[] = [
     items: [
       { label: "Appearance", href: to("/settings/appearance"), hint: "Light, dark and colour themes." },
       { label: "Applications", href: to("/settings/applications"), hint: "When to suggest “no reply”." },
+      { label: "English", href: to("/settings/english"), hint: "Ads translated from Swedish by DeepL." },
       { label: "Storage", href: to("/settings/storage"), hint: "Space used, retention and clearing." },
       { label: "Downloads", href: to("/settings/downloads"), hint: "Backup, data set and activity report." },
       { label: "The PC", href: to("/settings/pc"), hint: "When the PC's scripts were last seen." },

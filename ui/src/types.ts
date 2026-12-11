@@ -10,6 +10,8 @@ export interface CandidateItem {
   id: string;
   state: string;
   headline: string;
+  /** The title in English, when translation is on and DeepL has given one. */
+  headlineEnglish?: string;
   employer?: string;
   place?: string;
   worktime?: string;
@@ -132,6 +134,29 @@ export interface Status {
   workers: Record<string, string | undefined>;
   /** The last bring-in (a re-run, alone or with a save) and how many of its ads still wait for their text. */
   bringIn?: BringIn;
+  /** English by DeepL: whether a key is set on the server (never the key), what is translated, and DeepL's state. */
+  translation?: TranslationState;
+}
+
+export type TranslationMode = "off" | "titles" | "all";
+
+export interface TranslationState {
+  available: boolean;
+  mode: TranslationMode;
+  /** none (no key), ready, paused, quota (this month's characters are used up) or invalid (the key was refused). */
+  health: string;
+}
+
+/** The English setting, with this month's DeepL characters when DeepL says. */
+export interface TranslationSetting extends TranslationState {
+  usage?: { used: number; limit: number };
+}
+
+/** An opened ad's description in English, or why the Swedish shows. */
+export interface TextAnswer {
+  status: "translated" | "english" | "off" | "unavailable" | "quota" | "failed" | "notext";
+  text?: string;
+  headline?: string;
 }
 
 export interface BringIn {

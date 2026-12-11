@@ -1,8 +1,9 @@
 // One ad: what it is, what you can do with it, its papers, history, decisions and ratings, and the ad's own text.
 // Everything here came from the ad or from a worker: text only.
-import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
+import { Errored, For, Loading, Show, createMemo, createSignal, onSettled } from "solid-js";
 import { runAction } from "./actions";
 import { api } from "./api";
+import { adLanguage, englishFor, setAdLanguage, shownTitle, translating, translatingText } from "./english";
 import { History } from "./History";
 import { Icon } from "./Icon";
 import {
@@ -10,8 +11,9 @@ import {
   ratingText, reasonLabel, stateLabel, toggleReason, webLink, whenText,
 } from "./logic";
 import { Facts, Load } from "./Page";
+import { useStatus } from "./Shell";
 import { act, epoch, now, say } from "./state";
-import type { CandidateDetail, DecisionRecord, SearchMatch } from "./types";
+import type { CandidateDetail, DecisionRecord, SearchMatch, TextAnswer } from "./types";
 
 /** How often an open ad whose text is still being fetched looks again. */
 const TEXT_POLL_MS = 5_000;
@@ -71,6 +73,8 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
   const [busy, setBusy] = createSignal(false);
   const lastSkip = () => [...props.d.decisions].reverse().find((d) => d.action === "skip");
   const meta = () => [item().employer, item().place, item().worktime].filter(Boolean).join(" · ");
+  const status = useStatus();
+  const title = () => shownTitle(item(), adLanguage());
 
   const run = async (action: string) => {
     setBusy(true);
@@ -81,9 +85,10 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
   return (
     <>
       <header class="ad-head">
-        <h1 id="ad-title" class="ad-head-title">
-          {item().headline}
+        <h1 id="ad-title" class="ad-head-title" lang={title().lang}>
+          {title().text}
         </h1>
+        <Show when={title().original}>{(original) => <p class="ad-head-original muted small" lang="sv">{original()}</p>}</Show>
         <Show when={meta()}>
           <p class="ad-head-meta">{meta()}</p>
         </Show>
@@ -101,6 +106,9 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
             <span class="badge">No longer published</span>
           </Show>
         </p>
+        <Show when={translating(status().translation)}>
+          <LanguageSwitch />
+        </Show>
         <div class="actions">
           <For each={actionsFor(item())}>
             {(action, index) => (
@@ -156,7 +164,7 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
         </Show>
       </section>
 
-      <AboutTheJob d={props.d} />
+      <AboutTheJob d={props.d} english={translatingText(status().translation) && adLanguage() === "en"} />
       <History id={item().id} state={item().state} events={props.d.events} />
       <Decisions decisions={props.d.decisions} />
       <Ratings d={props.d} />
@@ -379,13 +387,40 @@ function Ratings(props: { d: CandidateDetail }) {
 }
 
 /** The ad's own text and its listed qualifications, near the top: it is what a person reads to decide. */
-function AboutTheJob(props: { d: CandidateDetail }) {
+/** English or the original Swedish, for this ad's title and text and the lists; kept on this device. */
+function LanguageSwitch() {
+  return (
+    <div class="lang-switch" role="group" aria-label="Language of the ad">
+      <button type="button" class="lang-option" aria-pressed={aria(adLanguage() === "en")} onClick={() => setAdLanguage("en")}>
+        English
+      </button>
+      <button type="button" class="lang-option" aria-pressed={aria(adLanguage() === "sv")} onClick={() => setAdLanguage("sv")}>
+        Swedish (original)
+      </button>
+    </div>
+  );
+}
+
+function AboutTheJob(props: { d: CandidateDetail; english: boolean }) {
   return (
     <>
       <section class="detail-section">
         <h2>About the job</h2>
         <Show when={props.d.description} fallback={<NoText d={props.d} />}>
-          {(text) => <p class="pre prose">{text()}</p>}
+          {(text) => (
+            <Show when={props.english} fallback={<p class="pre prose" lang="sv">{text()}</p>}>
+              {/* Never in the way of reading: the Swedish shows until the English is here, and stays if it can't come. */}
+              <Errored fallback={() => <Original text={text()} note="The translation could not be loaded: showing the original Swedish." />}>
+                <Loading
+                  fallback={
+                    <Original text={text()} note="Translating to English…" busy />
+                  }
+                >
+                  <EnglishText id={props.d.item.id} text={text()} />
+                </Loading>
+              </Errored>
+            </Show>
+          )}
         </Show>
       </section>
       <Show when={props.d.requirements.length > 0}>
@@ -406,6 +441,48 @@ function AboutTheJob(props: { d: CandidateDetail }) {
         </section>
       </Show>
     </>
+  );
+}
+
+/** The ad's own text, with a short note on why it isn't in English. */
+function Original(props: { text: string; note?: string; busy?: boolean }) {
+  return (
+    <>
+      <Show when={props.note}>
+        <p class={props.busy ? "muted small translation-note fetching" : "muted small translation-note"} role="status">
+          <Show when={props.busy}>
+            <Icon name="refresh" size={14} class="spin" />
+          </Show>
+          {props.note}
+        </p>
+      </Show>
+      <p class="pre prose" lang="sv">
+        {props.text}
+      </p>
+    </>
+  );
+}
+
+const TEXT_NOTES: Partial<Record<TextAnswer["status"], string>> = {
+  quota: "DeepL's characters for this month are used up: showing the original Swedish.",
+  failed: "The translation failed: showing the original Swedish. Open the ad again to try again.",
+  english: "This ad is written in English.",
+};
+
+/** The description in English by DeepL, as text only; the original Swedish when it can't be had. */
+function EnglishText(props: { id: string; text: string }) {
+  const answer = createMemo(() => englishFor(props.id, props.text));
+  return (
+    <Show when={answer().status === "translated" && answer().text} fallback={<Original text={props.text} note={TEXT_NOTES[answer().status]} />}>
+      {(english) => (
+        <>
+          <p class="pre prose" lang="en">
+            {english()}
+          </p>
+          <p class="muted small translation-note">Translated by DeepL. Choose “Swedish (original)” above for the ad as published.</p>
+        </>
+      )}
+    </Show>
   );
 }
 
