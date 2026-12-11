@@ -273,6 +273,12 @@ export function HelpPage() {
             fetched the ad says so, and the text fills in by itself.
           </p>
           <p>
+            With a DeepL key on the server, ads can be read in <strong>English</strong>: titles in the lists, and an ad's text when you open it.
+            Each ad has a switch back to the original Swedish. Choose what is translated under{" "}
+            <a href={to("/settings/english")}>Settings → English</a>. Search words stay Swedish: filters and searches match the ad's original
+            Swedish text, never the translation.
+          </p>
+          <p>
             <strong>Templates</strong> are example searches for common jobs, such as Python developer, warehouse staff or cleaner. They are examples
             to adapt, not finished filters: each one is a search with occupations and title or text words, never places or hours, and says what it
             leaves out. Tick several, for different kinds of job, and add them together: each becomes a search of its own, as unsaved changes, and you

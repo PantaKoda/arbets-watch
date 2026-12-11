@@ -433,6 +433,24 @@ git diff origin/main -- src/ArbetsWatch.Desktop → empty
   Not verified: the trial server itself, Firefox and Safari, a screen reader, a bring-in running for hours across all of
   Sweden.
 
+- Then, on 2026-12-11, English. With `ARBETSWATCH_DEEPL_KEY` set, the pipeline's lists show titles in English and an
+  opened ad's text is translated from Swedish by DeepL, with the same client and key as the title translation. The ad
+  view has a switch, English / Swedish (original), kept on the device and applied to the list titles too, and a
+  "Translated by DeepL" note. Descriptions are sent line by line (so paragraphs and list markers survive) and only when
+  an ad is opened. Every text is cached in Postgres by its SHA-256 (migration 4), so nothing is sent twice and an
+  edited ad sends only its changed lines. English text is recognised cheaply and not sent. A used-up quota or a failure
+  shows the Swedish with a one-line note. Settings → English: Off, Titles only, Titles and descriptions, and DeepL's
+  usage this month. Without a key the switch is absent and the setting says the key is missing. The rating script still
+  gets the Swedish.
+  Checks: .NET build 0 warnings; Core 316 passed; Web 300 passed, 1 skipped (new: TranslationTests with a fake DeepL:
+  cache hit, edited text, English skipped, quota and failures, the key in no answer or log, the three modes, no key);
+  UI 80 passed; static checks 33 passed; contrast ok; format, secret scan and `git diff --check` clean; desktop diff
+  empty. In the built-in browser with a scratch harness (the real app and pipeline with a fake DeepL), at 1280 × 800
+  and 375 × 812: English titles in To review; an opened ad shows the Swedish with "Translating to English…", then the
+  English; the switch goes to Swedish (title, text and list) and back without a new DeepL call; an English ad says so;
+  Settings → English shows the choices and usage.
+  Not verified: a live DeepL call (no key here), the trial server, real DeepL output on list formatting.
+
 ## Next step
 
 Publish `v0.1.0` (tag on `main`, Release workflow), then run the manual M6 checks (sleep/resume, DPI change, tray menu). A later `v0.1.1` exercises the in-app update against GitHub end to end.

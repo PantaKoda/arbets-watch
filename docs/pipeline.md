@@ -374,7 +374,35 @@ Additive; older clients that ignore them keep working.
 | `GET /api/pipeline/status` | `bringIn: {startedUtc, days, changed, added, likely, left, likelyLeft}` for the last bring-in; `left` counts its ads still waiting for details, `likelyLeft` those of the likely matches. Absent before the first. |
 | `POST /api/pipeline/candidates/<id>/fetch` | Body `{}`. Moves an ad still waiting for its details to the front of the queue and wakes the loop; `{waiting}` says whether it was waiting. |
 | `GET /api/pipeline/candidates` | `tab=review` no longer lists `pending` ads. Each item has `matchedSearches: [{id,name}]` (empty when dropped or decided before searches). `search=<id>` narrows a list to ads that fitted that search; an ID that isn't one is a 400. |
+| `GET /api/pipeline/candidates`, `GET /api/pipeline/candidates/<id>`, action answers | `headlineEnglish` when translation is on and DeepL has given one (action answers: only if already cached). `headline` stays the original. |
+| `POST /api/pipeline/candidates/<id>/translate` | Body `{}`. The ad's stored description in English: `{status, text, headline}`, `status` one of `translated`, `english` (already English, nothing sent), `off`, `unavailable` (no key), `quota`, `failed`, `notext`. `text` only with `translated`. |
+| `GET`/`POST /api/pipeline/translation` | `{available, mode, health, usage: {used, limit}}`; `POST {"mode": "off"｜"titles"｜"all"}`. `usage` is DeepL's own count, absent when DeepL doesn't answer. |
+| `GET /api/pipeline/status` | `translation: {available, mode, health}`; `health` is `none`, `ready`, `paused`, `quota` or `invalid`. |
 | Data set (`dataset.jsonl`) | `ad.matchedSearches`. `candidates.csv` gains a `matched_searches` column (names joined by "; "). |
+
+## English
+
+Ads can be read in English, translated from Swedish by DeepL with the same client and the same `ARBETSWATCH_DEEPL_KEY`
+as the older title translation. Without the key nothing is translated: the ad view has no switch and Settings → English
+says the key is missing.
+
+- **What.** Settings → English: Off, Titles only, or Titles and descriptions (the default). Titles are translated in
+  batches when a list is read (a list waits at most 4 seconds, then shows the rest in Swedish and has them next time).
+  A description is translated only when its ad is opened, never when ads are brought in.
+- **Never twice.** Every translation is kept in Postgres (`translation`, migration 4) under the SHA-256 of its Swedish
+  text. A description is sent line by line, so its paragraphs and list markers come back as they were, and a line that
+  many ads share (“Välkommen med din ansökan!”) is paid for once. An edited ad differs in some lines; only those are sent.
+  Translations nobody read for 120 days go with the daily pruning.
+- **Already English.** A cheap check (common English words clearly outnumber common Swedish ones) leaves English
+  titles and texts alone; they are not sent.
+- **When DeepL says no.** Used-up quota pauses translation for an hour, a refused key until restart, other failures for
+  15 seconds (or DeepL's `Retry-After`). The ad then shows its Swedish text with a one-line note; reading is never
+  blocked. Settings → English shows this month's characters and limit from DeepL's usage endpoint.
+- **What is sent.** Only the ad's public title and description, as the server stored them: never text from the
+  request, the owner's preferences, notes, skip reasons or anything else they wrote. The key is never logged or returned.
+- **What stays Swedish.** Filters and searches match the original text. The worker API still sends the original
+  Swedish to the rating script; the translation isn't part of it. The ad view's switch (English / Swedish (original))
+  is kept on the device and applies to the lists' titles too.
 
 ## Feeder
 
