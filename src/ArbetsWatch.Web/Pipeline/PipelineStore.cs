@@ -553,6 +553,9 @@ public static class MetaKeys
     /// <summary>When this server began keeping ad facts (ms): a mirror snapshot that started before it has none.</summary>
     public const string FacetsSince = "facets.since";
 
+    /// <summary>The last bring-in (a re-run, alone or with a save), as JSON: when it started and how many ads it took in.</summary>
+    public const string LastBringIn = "bringin.last";
+
     public const string ExportSeq = "export.seq";
     public const string ExportUtc = "export.utc";
     public const string ExportBytes = "export.bytes";

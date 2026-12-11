@@ -72,7 +72,8 @@ internal sealed record TicketRequest(string? Kind);
 
 internal sealed record IdRequest(string? Id);
 
-internal sealed record ProfileSaveRequest(JsonElement Profile, int BaseVersion, string? Note);
+/// <summary>A save; with <c>BringInDays</c> (1 to 90) the saved rules also bring in the ads of that many days, as a re-run would.</summary>
+internal sealed record ProfileSaveRequest(JsonElement Profile, int BaseVersion, string? Note, int? BringInDays = null);
 
 internal sealed record PreviewRequest(JsonElement Profile, int Days);
 
@@ -142,6 +143,10 @@ internal static partial class PipelineApi
             var result = await pipeline.Store.ActAsync(id, action, options, version, deps.Time.GetUtcNow(), ct).ConfigureAwait(false);
             return ActionAnswer(result, await pipeline.Store.GetAsync(id, ct).ConfigureAwait(false));
         });
+        api.MapPost("/candidates/{id}/fetch", async (string id, CancellationToken ct) =>
+            !AdId().IsMatch(id)
+                ? BadRequest("Not an ad ID.")
+                : Results.Json(new { waiting = await pipeline.HurryDetailsAsync(id, ct).ConfigureAwait(false) }));
         api.MapPost("/prepare", async (HttpRequest request, CancellationToken ct) =>
         {
             if (await ReadAsync<IdRequest>(request, ct).ConfigureAwait(false) is not { Id: { } id } || !AdId().IsMatch(id))
@@ -179,6 +184,11 @@ internal static partial class PipelineApi
                 return BadRequest("Send a profile to save.");
             }
 
+            if (body.BringInDays is < 1 or > MaxDays)
+            {
+                return BadRequest($"Bringing in covers 1 to {MaxDays} days.");
+            }
+
             if (!WatchProfile.TryParse(body.Profile.GetRawText(), deps.Places, out var profile, out var error))
             {
                 return BadRequest(error);
@@ -191,8 +201,10 @@ internal static partial class PipelineApi
                     statusCode: StatusCodes.Status409Conflict);
             }
 
+            // Saved first: a bring-in that fails leaves the saved rules in place, and the answer says so.
+            var bringIn = body.BringInDays is { } days ? await pipeline.RerunAsync(days, ct).ConfigureAwait(false) : null;
             pipeline.Wake();
-            return Results.Json(new { version = saved.Version, savedUtc = saved.SavedUtc });
+            return Results.Json(new { version = saved.Version, savedUtc = saved.SavedUtc, bringIn = bringIn is null ? null : BringInJson(bringIn) });
         });
         api.MapPost("/profile/preview", async (HttpRequest request, CancellationToken ct) =>
         {
@@ -251,8 +263,7 @@ internal static partial class PipelineApi
                 return BadRequest($"Re-run covers 1 to {MaxDays} days.");
             }
 
-            var (changed, added) = await pipeline.RerunAsync(body.Days, ct).ConfigureAwait(false);
-            return Results.Json(new { changed, added });
+            return Results.Json(BringInJson(await pipeline.RerunAsync(body.Days, ct).ConfigureAwait(false)));
         });
         api.MapGet("/occupations", async (HttpRequest request, CancellationToken ct) =>
         {
@@ -386,6 +397,9 @@ internal static partial class PipelineApi
         }
     }
 
+    private static object BringInJson(BringInResult r) =>
+        new { changed = r.Changed, added = r.Added, likely = r.Likely, startedUtc = r.StartedUtc };
+
     private static async Task<IResult> StatusAsync(WebAppDependencies deps, PipelineService pipeline, CancellationToken ct)
     {
         var counts = await pipeline.Store.CountStatesAsync(ct).ConfigureAwait(false);
@@ -420,6 +434,18 @@ internal static partial class PipelineApi
             lastExportUtc = mark.ExportedUtc,
             unexportedChanges = mark.Seq > mark.ExportedSeq,
             workers,
+            bringIn = await pipeline.BringInProgressAsync(ct).ConfigureAwait(false) is { } progress
+                ? new
+                {
+                    startedUtc = progress.StartedUtc,
+                    days = progress.Days,
+                    changed = progress.Changed,
+                    added = progress.Added,
+                    likely = progress.Likely,
+                    left = progress.Left,
+                    likelyLeft = progress.LikelyLeft,
+                }
+                : null,
         });
     }
 

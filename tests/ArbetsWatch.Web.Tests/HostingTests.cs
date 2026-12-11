@@ -464,6 +464,68 @@ public sealed class HostingTests
     }
 
     [Fact]
+    public async Task Saving_can_bring_in_recent_ads_in_the_same_step_and_the_status_shows_its_progress()
+    {
+        await using var web = await PrivateAsync();
+        var now = DateTimeOffset.UtcNow;
+        await web.Store.CommitBatchAsync(
+            [
+                WebFixture.Ad("5200", "Utvecklare", published: now.AddDays(-2)) with { ChangedUtc = now },
+                WebFixture.Ad("5201", "Lagerarbetare", published: now.AddDays(-1)) with { ChangedUtc = now },
+                WebFixture.Ad("5202", "Utvecklare utan detaljer", published: now.AddDays(-1)) with { ChangedUtc = now },
+            ],
+            Core.Filtering.AdFilter.Default, now, now);
+        web.Facts.Known["5200"] = PipelineHarness.FactsFor("5200", headline: "Utvecklare");
+        web.Facts.Known["5201"] = PipelineHarness.FactsFor("5201", headline: "Lagerarbetare");
+        var profile = new
+        {
+            schema = 2,
+            places = new { municipalities = new[] { WebFixture.Goteborg } },
+            worktime = new[] { "full" },
+            searches = new object[] { new { id = "dev", name = "Developer", title = new { require = new[] { "utvecklare" } } } },
+        };
+
+        // Before anything: no bring-in in the status (null fields are left out). A bad number of days saves nothing.
+        Assert.False((await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/status")).TryGetProperty("bringIn", out _));
+        foreach (var days in new[] { 0, 91 })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await web.Http.PostAsJsonAsync("/api/pipeline/profile", new { profile, baseVersion = 0, bringInDays = days })).StatusCode);
+        }
+
+        Assert.Equal(0, (await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/profile")).GetProperty("version").GetInt32());
+
+        // Saving with a bring-in takes in the window's ads at once: the three above and the fixture's own Göteborg ads.
+        var saved = await web.Http.PostAsJsonAsync("/api/pipeline/profile", new { profile, baseVersion = 0, bringInDays = 7 });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var answer = await saved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, answer.GetProperty("version").GetInt32());
+        var added = answer.GetProperty("bringIn").GetProperty("added").GetInt32();
+        Assert.True(added >= 3);
+
+        var bringIn = (await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/status")).GetProperty("bringIn");
+        Assert.Equal((7, added), (bringIn.GetProperty("days").GetInt32(), bringIn.GetProperty("added").GetInt32()));
+        Assert.InRange(bringIn.GetProperty("left").GetInt32(), 1, added);
+
+        // Read (by the host's own loop or here): the developer ad is in To review; 5202, with no details, still waits.
+        await web.Pipeline!.FetchDetailsAsync();
+        var status = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/status");
+        Assert.Equal(status.GetProperty("states").GetProperty("pending").GetInt32(), status.GetProperty("bringIn").GetProperty("left").GetInt32());
+        Assert.InRange(status.GetProperty("bringIn").GetProperty("left").GetInt32(), 1, added - 2);
+        var review = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=review");
+        Assert.Equal("5200", Assert.Single(review.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+
+        // Opening a waiting ad hurries its text; an ad with its text, or an unknown one, isn't waiting.
+        async Task<bool> Waiting(string id) =>
+            (await (await web.Http.PostAsJsonAsync($"/api/pipeline/candidates/{id}/fetch", new { })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("waiting").GetBoolean();
+        Assert.True(await Waiting("5202"));
+        Assert.False(await Waiting("5201"));
+        Assert.False(await Waiting("99999999"));
+
+        var plain = await web.Http.PostAsJsonAsync("/api/pipeline/profile", new { profile, baseVersion = 1 });
+        Assert.False((await plain.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("bringIn", out _));
+    }
+
+    [Fact]
     public async Task Preferences_settings_history_and_the_data_set_work_over_the_api_and_refuse_bad_input()
     {
         await using var web = await PrivateAsync();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using ArbetsWatch.Core.Filtering;
 using ArbetsWatch.Core.Places;
 using ArbetsWatch.Core.Presentation;
@@ -33,6 +34,21 @@ public sealed record EarlierEstimate(int Ads, int Kept, IReadOnlyList<(string Ru
 
 /// <summary>How many ads a search keeps (an ad several searches keep counts in each).</summary>
 public sealed record SearchCount(string Id, string Name, int Kept);
+
+/// <summary>What a bring-in did: ads decided again, ads taken in, and how many of those were queued first.</summary>
+public sealed record BringInResult(int Changed, int Added, int Likely, DateTimeOffset StartedUtc)
+{
+    public void Deconstruct(out int changed, out int added)
+    {
+        changed = Changed;
+        added = Added;
+    }
+}
+
+/// <summary>The last bring-in, and how many of its ads (and of its likely matches) still wait for their text.</summary>
+public sealed record BringInProgress(DateTimeOffset StartedUtc, int Days, int Changed, int Added, int Likely, int Left, int LikelyLeft);
+
+internal sealed record BringInMark(long StartedMs, int Days, int Changed, int Added, int Likely);
 
 /// <summary>
 /// Every ad of the period at once, each counted once: those decided in the pipeline, those waiting for details and
@@ -526,25 +542,87 @@ public sealed class PipelineService : IAsyncDisposable
 
 
     /// <summary>
-    /// The explicit backfill: decides again the untouched candidates of the last <paramref name="days"/> days with the
-    /// saved profile, and adds the cache's ads from that window that match its places but were never candidates (their
-    /// details are fetched, then they are decided like new ads).
+    /// The explicit backfill ("bring in"): decides again the untouched candidates of the last <paramref name="days"/> days
+    /// with the saved profile, and adds the cache's ads from that window that match its places but were never candidates
+    /// (their details are fetched, then they are decided like new ads). The added ads that the mirror's facts say would
+    /// be kept, or whose facts are unknown, are queued for details first, so To review fills before the rest is read;
+    /// every ad is still decided on its fetched details, exactly as before. The start and counts are kept for progress.
     /// </summary>
-    public async Task<(int Changed, int Added)> RerunAsync(int days, CancellationToken ct = default)
+    public async Task<BringInResult> RerunAsync(int days, CancellationToken ct = default)
     {
+        var now = _time.GetUtcNow();
         if (await CurrentProfileAsync(ct).ConfigureAwait(false) is not { } current)
         {
-            return (0, 0);
+            return new BringInResult(0, 0, 0, now);
         }
 
-        var now = _time.GetUtcNow();
         var since = now.AddDays(-days);
         var changed = await Store.ReevaluateAsync(since, Decider(current.Profile), current.Version.Version, now, ct).ConfigureAwait(false);
         var missing = await CacheAdsNotInPipelineAsync(current.Profile.ToFilter(), since, now, ct).ConfigureAwait(false);
-        var added = await Store.InsertCandidatesAsync([.. missing.Select(ToNewCandidate)], "backfill", now, ct).ConfigureAwait(false);
+        var facets = await Store.GetFacetsAsync([.. missing.Select(r => r.Ad.Id)], ct).ConfigureAwait(false);
+        var likely = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in missing)
+        {
+            var input = ToNewCandidate(row).ToRuleInput();
+            if (!facets.TryGetValue(row.Ad.Id, out var facet) ||
+                RuleEngine.Evaluate(current.Profile, input with { Facts = facet.ToFacts(input.Headline, input.Employer) }, _places, NoReposts).Kept)
+            {
+                likely.Add(row.Ad.Id);
+            }
+        }
+
+        var added = await Store.InsertCandidatesAsync([.. missing.Select(ToNewCandidate)], "backfill", now,
+            ad => likely.Contains(ad.Id) ? now - LikelyFirst : now, ct).ConfigureAwait(false);
+        var result = new BringInResult(changed, added, likely.Count, now);
+        await Store.SetMetaAsync(MetaKeys.LastBringIn, JsonSerializer.Serialize(new BringInMark(PipelineStore.Ms(now), days, changed, added, likely.Count)), ct)
+            .ConfigureAwait(false);
         Wake();
-        return (changed, added);
+        return result;
     }
+
+    /// <summary>The last bring-in and how far its fetching has come, or null when there has been none.</summary>
+    public async Task<BringInProgress?> BringInProgressAsync(CancellationToken ct = default)
+    {
+        BringInMark? mark;
+        try
+        {
+            mark = await Store.GetMetaAsync(MetaKeys.LastBringIn, ct).ConfigureAwait(false) is { } text ? JsonSerializer.Deserialize<BringInMark>(text) : null;
+        }
+        catch (JsonException)
+        {
+            mark = null;
+        }
+
+        if (mark is null)
+        {
+            return null;
+        }
+
+        var started = PipelineStore.FromMs(mark.StartedMs);
+        var (left, likelyLeft) = await Store.BringInLeftAsync(started, ct).ConfigureAwait(false);
+        return new BringInProgress(started, mark.Days, mark.Changed, mark.Added, mark.Likely, left, likelyLeft);
+    }
+
+    /// <summary>
+    /// Opening an ad whose text hasn't been fetched moves it to the front of the queue and wakes the loop; the usual pace
+    /// still applies. False when it isn't waiting for details.
+    /// </summary>
+    public async Task<bool> HurryDetailsAsync(string id, CancellationToken ct = default)
+    {
+        var waiting = await Store.HurryDetailsAsync(id, _time.GetUtcNow() - HurriedFirst, ct).ConfigureAwait(false);
+        if (waiting)
+        {
+            Wake();
+        }
+
+        return waiting;
+    }
+
+    /// <summary>How far ahead of other ads a bring-in queues its likely matches, and an opened ad goes ahead of those.</summary>
+    private static readonly TimeSpan LikelyFirst = TimeSpan.FromDays(1);
+    private static readonly TimeSpan HurriedFirst = TimeSpan.FromDays(2);
+
+    private static RepostMatch? NoReposts(string adId, string org, string key, DateTimeOffset from, DateTimeOffset when) => null;
 
     private async Task<List<AdRow>> CacheAdsNotInPipelineAsync(AdFilter filter, DateTimeOffset since, DateTimeOffset now, CancellationToken ct)
     {

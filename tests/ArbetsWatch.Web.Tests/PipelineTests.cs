@@ -71,8 +71,10 @@ public sealed class PipelineTests
         await h.Store.SetMetaAsync(MetaKeys.FeederCursor, PipelineStore.Invariant(PipelineStore.Ms(T0.AddMinutes(10))));
         Assert.Equal(0, await h.Service.FeedAsync());
 
-        var only = Assert.Single(await h.Store.ListTabAsync("review", 100, 0));
-        Assert.Equal(("200", States.Pending), (only.Id, only.State));
+        // Waiting for its details, it is counted but not yet listed in To review.
+        Assert.Equal(1, (await h.Store.CountStatesAsync())[States.Pending]);
+        Assert.Equal(States.Pending, (await h.GetAsync("200")).State);
+        Assert.Empty(await h.Store.ListTabAsync("review", 100, 0));
     }
 
     [Fact]

@@ -25,7 +25,8 @@ public static class States
     /// <summary>The browser's tabs and the states each shows.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Tabs = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["review"] = [New, Triaging, Shortlisted, Pending],
+        // Ads still waiting for their details are not listed: most are dropped once read. Their count is in the status.
+        ["review"] = [New, Triaging, Shortlisted],
         ["hidden"] = [Shortlisted],
         ["progress"] = [Approved, Generating, Ready],
         ["applied"] = [Applied],

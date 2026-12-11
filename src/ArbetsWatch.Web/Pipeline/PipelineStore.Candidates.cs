@@ -26,15 +26,46 @@ public sealed partial class PipelineStore
 
     /// <summary>Adds ads as pending candidates. An ad already in the pipeline is left as it is, so feeding twice changes nothing.</summary>
     public Task<int> InsertCandidatesAsync(IReadOnlyList<NewCandidate> ads, string origin, DateTimeOffset now, CancellationToken ct = default) =>
+        InsertCandidatesAsync(ads, origin, now, null, ct);
+
+    /// <summary>
+    /// As above, with the instant each ad's details fall due: details are fetched in that order, so an earlier instant
+    /// puts an ad ahead of the queue (a bring-in fetches the ads likely to be kept first). Null means now.
+    /// </summary>
+    public Task<int> InsertCandidatesAsync(IReadOnlyList<NewCandidate> ads, string origin, DateTimeOffset now, Func<NewCandidate, DateTimeOffset>? detailsDue,
+        CancellationToken ct = default) =>
         WriteAsync((connection, transaction) =>
         {
             var inserted = 0;
             foreach (var ad in ads)
             {
-                inserted += Insert(connection, transaction, ad, origin, States.Pending, now);
+                inserted += Insert(connection, transaction, ad, origin, States.Pending, now, detailsDue?.Invoke(ad));
             }
 
             return inserted;
+        }, ct);
+
+    /// <summary>Moves an ad still waiting for its details to the front of the queue. False when it isn't waiting.</summary>
+    public Task<bool> HurryDetailsAsync(string id, DateTimeOffset front, CancellationToken ct = default) =>
+        WriteAsync((connection, transaction) => Execute(connection, transaction,
+            "UPDATE candidate SET details_next_utc = @front WHERE ad_id = @id AND details_status = 'pending' AND details_next_utc > @front",
+            ("@id", id), ("@front", front)) == 1
+            || ReadCandidate(connection, transaction, id) is { DetailsStatus: "pending" }, ct);
+
+    /// <summary>
+    /// How many ads of the bring-in that started at <paramref name="started"/> still wait for their details, and how many
+    /// of those were queued first as likely to be kept (due before the start).
+    /// </summary>
+    public Task<(int Left, int LikelyLeft)> BringInLeftAsync(DateTimeOffset started, CancellationToken ct = default) =>
+        ReadAsync((connection, transaction) =>
+        {
+            using var command = Command(connection, transaction, """
+                SELECT COUNT(*), COUNT(*) FILTER (WHERE details_next_utc < @from) FROM candidate
+                WHERE origin = 'backfill' AND details_status = 'pending' AND added_utc BETWEEN @from AND @to
+                """, ("@from", started.AddMilliseconds(-1)), ("@to", started.AddMilliseconds(1)));
+            using var reader = command.ExecuteReader();
+            reader.Read();
+            return ((int)reader.GetInt64(0), (int)reader.GetInt64(1));
         }, ct);
 
     /// <summary>
@@ -56,19 +87,20 @@ public sealed partial class PipelineStore
             return Act(connection, transaction, ad.Id, "prepare", now);
         }, ct);
 
-    private static int Insert(NpgsqlConnection connection, NpgsqlTransaction transaction, NewCandidate ad, string origin, string state, DateTimeOffset now) =>
+    private static int Insert(NpgsqlConnection connection, NpgsqlTransaction transaction, NewCandidate ad, string origin, string state, DateTimeOffset now,
+        DateTimeOffset? detailsDue = null) =>
         Execute(connection, transaction, """
             INSERT INTO candidate (ad_id, origin, added_utc, first_seen_utc, published_utc, last_publication_utc, headline, employer, place,
                 worktime, url, country_id, region_id, municipality_id, worktime_id, details_status, details_next_utc, state, state_utc, seq)
             VALUES (@id, @origin, @now, @firstSeen, @published, @last, @headline, @employer, @place, @worktime, @url, @country, @region,
-                @municipality, @worktimeId, 'pending', @now, @state, @now, @seq)
+                @municipality, @worktimeId, 'pending', @due, @state, @now, @seq)
             ON CONFLICT (ad_id) DO NOTHING
             """,
             ("@id", ad.Id), ("@origin", origin), ("@now", (now)), ("@firstSeen", (ad.FirstSeenUtc)), ("@published", (ad.PublishedUtc)),
             ("@last", (ad.LastPublicationUtc)), ("@headline", Cap(ad.Headline, 300)), ("@employer", Cap(ad.Employer, 200)),
             ("@place", Cap(ad.Place, 200)), ("@worktime", Cap(ad.Worktime, 80)), ("@url", Cap(ad.Url, 500)), ("@country", ad.CountryId),
             ("@region", ad.RegionId), ("@municipality", ad.MunicipalityId), ("@worktimeId", ad.WorktimeId), ("@state", state),
-            ("@seq", NextSeq(connection, transaction)));
+            ("@due", detailsDue ?? now), ("@seq", NextSeq(connection, transaction)));
 
     /// <summary>Candidates whose details are due to be fetched, oldest first.</summary>
     public Task<IReadOnlyList<string>> DueForDetailsAsync(DateTimeOffset now, int limit, CancellationToken ct = default) =>

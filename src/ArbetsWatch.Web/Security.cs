@@ -74,6 +74,7 @@ internal sealed class RequestGuardMiddleware(RequestDelegate next, HostingOption
     internal static readonly (Regex Path, long MaxBody)[] WriteRoutes =
     [
         (Route("/api/pipeline/candidates/[0-9A-Za-z_-]{1,40}/action"), SmallBody),
+        (Route("/api/pipeline/candidates/[0-9A-Za-z_-]{1,40}/fetch"), SmallBody),
         (Route("/api/pipeline/prepare"), SmallBody),
         (Route("/api/pipeline/profile"), LargeBody),
         (Route("/api/pipeline/profile/preview"), LargeBody),
