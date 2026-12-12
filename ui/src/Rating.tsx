@@ -9,10 +9,12 @@ import { epoch, failed, formVersion, now, reloadForms, say } from "./state";
 import type { HideMode, PreferenceVersion, Preferences, Settings, WhatIf } from "./types";
 
 const FIELDS = [
-  { key: "wants", label: "What I want", hint: "Roles, tasks, tools, kinds of employer, places you like." },
+  { key: "wants", label: "What I want", hint: "A few sentences are enough — your Skip and Prepare clicks also teach the rating script." },
   { key: "avoids", label: "What I don't want", hint: "Things that make an ad less interesting, but not impossible." },
   { key: "dealBreakers", label: "Deal-breakers", hint: "Anything that rules an ad out." },
 ] as const;
+
+const EXTRA_FIELDS = FIELDS.slice(1);
 
 type Key = (typeof FIELDS)[number]["key"];
 
@@ -63,6 +65,8 @@ function PreferencesForm(props: { current: Preferences }) {
     }
   };
 
+  const hasExtra = () => props.current.avoids.trim() !== "" || props.current.dealBreakers.trim() !== "";
+
   return (
     <div class="stack">
       <Callout tone="warn" title="Write nothing private here">
@@ -72,30 +76,52 @@ function PreferencesForm(props: { current: Preferences }) {
         <p class="muted small">
           {props.current.version === 0 ? "Not saved yet." : `Version ${props.current.version}, saved ${whenText(props.current.savedUtc, now())}.`}
         </p>
-        <For each={FIELDS}>
-          {(f) => (
-            <label class="field">
-              <span class="field-label">{f.label}</span>
-              <span class="field-hint">{f.hint}</span>
-              <textarea
-                rows="5"
-                maxlength={props.current.maxLength}
-                value={text()[f.key]}
-                onInput={(e) => {
-                  const value = e.currentTarget.value;
-                  setText((t) => ({ ...t, [f.key]: value }));
-                }}
-              />
-            </label>
-          )}
-        </For>
         <label class="field">
-          <span class="field-label">What changed (optional)</span>
-          <input type="text" maxlength="200" value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
+          <span class="field-label">{FIELDS[0].label}</span>
+          <span class="field-hint">{FIELDS[0].hint}</span>
+          <textarea
+            rows="4"
+            maxlength={props.current.maxLength}
+            value={text().wants}
+            onInput={(e) => {
+              const value = e.currentTarget.value;
+              setText((t) => ({ ...t, wants: value }));
+            }}
+          />
         </label>
+        <details class="disclosure inline-disclosure" open={hasExtra()}>
+          <summary>
+            <span class="disclosure-title">More details (optional)</span>
+            <span class="muted small">What to avoid, deal-breakers, and version note</span>
+            <Icon name="chevronDown" size={18} class="disclosure-chevron" />
+          </summary>
+          <div class="disclosure-body stack">
+            <For each={EXTRA_FIELDS}>
+              {(f) => (
+                <label class="field">
+                  <span class="field-label">{f.label}</span>
+                  <span class="field-hint">{f.hint}</span>
+                  <textarea
+                    rows="3"
+                    maxlength={props.current.maxLength}
+                    value={text()[f.key]}
+                    onInput={(e) => {
+                      const value = e.currentTarget.value;
+                      setText((t) => ({ ...t, [f.key]: value }));
+                    }}
+                  />
+                </label>
+              )}
+            </For>
+            <label class="field">
+              <span class="field-label">What changed (optional)</span>
+              <input type="text" maxlength="200" value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
+            </label>
+          </div>
+        </details>
         <div class="actions">
           <button type="button" class="button primary" disabled={!changed()} onClick={save}>
-            Save as a new version
+            Save preferences
           </button>
         </div>
       </Section>

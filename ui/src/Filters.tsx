@@ -73,26 +73,60 @@ export function FiltersLayout(props: { children?: JSX.Element }) {
 function UnsavedBar() {
   const rules = useRules();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [saving, setSaving] = createSignal(false);
   const path = () => location.pathname.replace(/\/$/, "");
   // The Preview page has its own save step; the Templates page shows its own bar while templates are ticked.
   const hidden = () => path() === to("/filters/preview") || (path() === to("/filters/templates") && templatesChosen().size > 0);
   const changed = () => changeCount(rules.saved(), rules.current());
+  const problems = () => profileProblems(rules.current());
+
+  const saveNow = async () => {
+    if (problems().length > 0 || saving()) return;
+    setSaving(true);
+    try {
+      const days = previewDays();
+      const answer = await api<{ version: number; bringIn?: BringInAnswer }>("/api/pipeline/profile", {
+        profile: rules.current(),
+        baseVersion: rules.version(),
+        bringInDays: days,
+      });
+      draftSaved();
+      reloadForms();
+      const b = answer.bringIn;
+      say(
+        b && b.added + b.changed > 0
+          ? `Saved filters (v${answer.version}). Bringing in ads from the last ${days} days.`
+          : `Saved filters (v${answer.version}).`,
+      );
+      navigate(to("/review"));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) say(error.message, { error: true });
+      else failed(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Show when={rules.dirty() && !hidden()}>
       <div class="unsaved-bar" role="region" aria-label="Unsaved changes">
         <div class="container unsaved-inner">
           <p>
             <strong>Unsaved changes</strong>
-            <span class="muted"> · {changed() === 1 ? "1 part of the rules" : `${changed()} parts of the rules`} changed. Nothing is used until you preview and save.</span>
+            <span class="muted"> · {changed() === 1 ? "1 part of the rules" : `${changed()} parts of the rules`} changed.</span>
           </p>
           <div class="actions">
-            <button type="button" class="button quiet" onClick={() => rules.discard()}>
+            <button type="button" class="button quiet" disabled={saving()} onClick={() => rules.discard()}>
               Discard
             </button>
-            <a class="button primary" href={to("/filters/preview")}>
-              Preview and save
-              <Icon name="chevronRight" size={16} />
+            <a class="button" href={to("/filters/preview")}>
+              Preview
             </a>
+            <button type="button" class="button primary" disabled={problems().length > 0 || saving()} onClick={saveNow}>
+              <Icon name="check" size={16} />
+              {saving() ? "Saving…" : "Save and show ads"}
+            </button>
           </div>
         </div>
       </div>
@@ -102,17 +136,28 @@ function UnsavedBar() {
 
 function versionLine(rules: Rules): string {
   const answer = rules.loaded().answer;
-  return answer.version === 0 ? "Not saved yet: no ads come in until filters are saved." : `Saved as version ${answer.version}, ${whenText(answer.savedUtc, now())}.`;
+  return answer.version === 0 ? "Not saved yet: pick places, hours or a job search below and click Save." : `Saved as version ${answer.version}, ${whenText(answer.savedUtc, now())}.`;
 }
+
+const OPTIONAL_GROUPS: readonly RuleGroupId[] = ["employment", "employers", "requirements", "reposts"];
 
 export function FiltersOverview() {
   const rules = useRules();
   const navigate = useNavigate();
+  const [quickTerm, setQuickTerm] = createSignal("");
+  const [saving, setSaving] = createSignal(false);
   const summaries = createMemo(() => ruleSummaries(rules.current(), rules.loaded().regions));
   const changed = createMemo(() => changedGroups(rules.saved(), rules.current()));
   const searchesChanged = createMemo(() => changedSearches(rules.saved(), rules.current()));
   const iconOf = (id: RuleGroupId) => GROUPS.find((g) => g.id === id)!;
   const searches = () => rules.current().searches;
+  const places = () => rules.current().places;
+  const setPlaces = (update: (p: Places) => Places) => rules.edit((p) => ({ ...p, places: update(p.places) }));
+  const optionalSummaries = createMemo(() => summaries().filter((s) => OPTIONAL_GROUPS.includes(s.id)));
+  const activeOptional = createMemo(() => optionalSummaries().filter((s) => !s.off));
+  const optionalChanged = createMemo(() => OPTIONAL_GROUPS.some((id) => changed().has(id)));
+  const problems = () => profileProblems(rules.current());
+  const hints: Record<string, string> = { full: "Heltid", part: "Deltid", none: "Not specified" };
 
   const newSearch = () => {
     const next = addSearch(rules.current(), emptySearch("search", "New search"));
@@ -121,117 +166,258 @@ export function FiltersOverview() {
     navigate(searchPath(next.searches.at(-1)!.id));
   };
 
+  const quickAdd = () => {
+    const raw = quickTerm().trim();
+    if (!raw) return;
+    const base = emptySearch(raw, raw.slice(0, MAX_SEARCH_NAME));
+    const next = addSearch(rules.current(), { ...base, title: { require: [raw.toLocaleLowerCase("sv-SE")], exclude: [] } });
+    if (next === rules.current()) {
+      say(`At most ${MAX_SEARCHES} searches.`, { error: true });
+      return;
+    }
+    rules.replace(next);
+    setQuickTerm("");
+    say(`Added “${next.searches.at(-1)!.name}” search.`);
+  };
+
+  const quickSave = async () => {
+    if (problems().length > 0 || saving()) return;
+    setSaving(true);
+    try {
+      const days = previewDays();
+      const answer = await api<{ version: number; bringIn?: BringInAnswer }>("/api/pipeline/profile", {
+        profile: rules.current(),
+        baseVersion: rules.version(),
+        bringInDays: days,
+      });
+      draftSaved();
+      reloadForms();
+      const b = answer.bringIn;
+      say(
+        b && b.added + b.changed > 0
+          ? `Saved filters (v${answer.version}). Bringing in ads from the last ${days} days.`
+          : `Saved filters (v${answer.version}).`,
+      );
+      navigate(to("/review"));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) say(error.message, { error: true });
+      else failed(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <>
       <PageHeader
         title="Filters"
-        lead="These rules decide which new ads reach To review. Shared rules apply to every ad; then an ad is kept if it fits any one of your searches. Open a part to change it; then preview the changes on recent ads and save."
+        lead="Just pick where, hours, and what kind of job. Everything else is optional and tucked away below."
         actions={
-          <a class="button small quiet" href={helpHref("filters")}>
-            <Icon name="help" size={16} />
-            How filters work
-          </a>
+          <>
+            <a class="button small quiet" href={to("/filters/preview")}>
+              <Icon name="eye" size={16} />
+              Preview
+            </a>
+            <a class="button small quiet" href={helpHref("filters")}>
+              <Icon name="help" size={16} />
+              How filters work
+            </a>
+          </>
         }
       />
       <Banners show={["rules"]} />
       <p class="muted small">{versionLine(rules)}</p>
-      <h2 class="list-heading">Shared rules</h2>
-      <p class="muted small">Every ad must pass these, whichever search it fits.</p>
-      <ul class="rule-list" aria-label="Shared rules">
-        <For each={summaries()}>
-          {(s) => (
-            <li>
-              <a class="rule-row" href={iconOf(s.id).path}>
-                <span class="rule-icon">
-                  <Icon name={iconOf(s.id).icon} />
-                </span>
-                <span class="rule-text">
-                  <span class="rule-label">
-                    {s.label}
-                    <Show when={changed().has(s.id)}>
-                      <span class="badge accent">Changed</span>
-                    </Show>
+
+      <div class="stack filter-essentials">
+        <Section>
+          <div class="section-head-row">
+            <h2>
+              Places
+              <Show when={changed().has("places")}>
+                {" "}
+                <span class="badge accent">Changed</span>
+              </Show>
+            </h2>
+            <span class="muted small">{placesText(places(), rules.loaded().regions, 4)}</span>
+          </div>
+          <SelectedChips places={places()} regions={rules.loaded().regions} onChange={setPlaces} />
+          <details class="disclosure inline-disclosure" open={rules.version() === 0}>
+            <summary>
+              <span class="disclosure-title">{places().allSweden ? "All of Sweden — click to narrow down" : "Add or change places"}</span>
+              <Icon name="chevronDown" size={18} class="disclosure-chevron" />
+            </summary>
+            <div class="disclosure-body">
+              <PlacePicker places={places()} regions={rules.loaded().regions} onChange={setPlaces} bare />
+            </div>
+          </details>
+        </Section>
+
+        <Section>
+          <div class="section-head-row">
+            <h2>
+              Working hours
+              <Show when={changed().has("hours")}>
+                {" "}
+                <span class="badge accent">Changed</span>
+              </Show>
+            </h2>
+          </div>
+          <div class="option-grid compact-grid" role="group" aria-label="Working hours">
+            <For each={WORKTIMES}>
+              {(w) => (
+                <label class="option-card compact">
+                  <input
+                    type="checkbox"
+                    checked={rules.current().worktime.includes(w.id)}
+                    onChange={() => rules.edit((p) => ({ ...p, worktime: toggleWorktime(p.worktime, w.id) }))}
+                  />
+                  <span>
+                    <strong>{w.label}</strong>
+                    <span class="muted small block">{hints[w.id]}</span>
                   </span>
-                  <span class={s.off ? "rule-summary off" : "rule-summary"}>{s.summary}</span>
-                </span>
-                <Icon name="chevronRight" class="rule-chevron" />
-              </a>
-            </li>
-          )}
-        </For>
-      </ul>
-      <h2 class="list-heading" id="searches">
-        Searches
-      </h2>
-      <p class="muted small">
-        {searches().length === 0
-          ? "No searches: the shared rules alone decide. Add one search per kind of job, for example a developer search and a warehouse search."
-          : "An ad is kept if it fits any one of these; each has its own occupations and words."}
-        <Show when={searchesChanged().removed > 0}>
-          {" "}
-          {searchesChanged().removed === 1 ? "1 saved search removed." : `${searchesChanged().removed} saved searches removed.`}
+                </label>
+              )}
+            </For>
+          </div>
+        </Section>
+
+        <Section>
+          <div class="section-head-row" id="searches">
+            <h2>What kind of job</h2>
+            <span class="muted small">{searches().length === 0 ? "Any job in your places & hours" : `${searches().length} active`}</span>
+          </div>
+          <p class="muted small">
+            {searches().length === 0
+              ? "Optional: leave empty to see all jobs in your places and hours, pick a template, or type a job title below."
+              : "An ad is kept if it fits any one of these searches."}
+            <Show when={searchesChanged().removed > 0}>
+              {" "}
+              {searchesChanged().removed === 1 ? "1 saved search removed." : `${searchesChanged().removed} saved searches removed.`}
+            </Show>
+          </p>
+          <Show when={searches().length > 0}>
+            <ul class="rule-list" aria-label="Searches">
+              <For each={searches()}>
+                {(s) => (
+                  <li>
+                    <a class="rule-row" href={searchPath(s.id)}>
+                      <span class="rule-icon">
+                        <Icon name="search" />
+                      </span>
+                      <span class="rule-text">
+                        <span class="rule-label">
+                          {s.name || "Unnamed search"}
+                          <Show when={searchesChanged().changed.has(s.id)}>
+                            <span class="badge accent">{rules.saved().searches.some((x) => x.id === s.id) ? "Changed" : "New"}</span>
+                          </Show>
+                        </span>
+                        <span class="rule-summary">{searchSummary(s)}</span>
+                      </span>
+                      <Icon name="chevronRight" class="rule-chevron" />
+                    </a>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+          <div class="field inline quick-search-add">
+            <input
+              type="text"
+              placeholder="Quick add a job title, e.g. Python, Lager, Kundtjänst"
+              aria-label="Quick add a job search"
+              maxlength={MAX_SEARCH_NAME}
+              value={quickTerm()}
+              onInput={(e) => setQuickTerm(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  quickAdd();
+                }
+              }}
+            />
+            <button type="button" class="button" disabled={quickTerm().trim() === "" || searches().length >= MAX_SEARCHES} onClick={quickAdd}>
+              <Icon name="plus" size={16} />
+              Add
+            </button>
+          </div>
+          <div class="actions">
+            <a class="button" href={to("/filters/templates")}>
+              <Icon name="briefcase" size={16} />
+              Pick from templates
+            </a>
+            <button type="button" class="button quiet" disabled={searches().length >= MAX_SEARCHES} onClick={newSearch}>
+              <Icon name="plus" size={16} />
+              New empty search
+            </button>
+          </div>
+          <Show when={searches().length >= MAX_SEARCHES}>
+            <p class="field-hint">At most {MAX_SEARCHES} searches.</p>
+          </Show>
+        </Section>
+
+        <Problems />
+
+        <Show when={rules.version() === 0 && !rules.dirty()}>
+          <div class="actions">
+            <button type="button" class="button primary" disabled={problems().length > 0 || saving()} onClick={quickSave}>
+              <Icon name="check" size={16} />
+              {saving() ? "Saving…" : "Save and show ads"}
+            </button>
+          </div>
         </Show>
-      </p>
-      <Show when={searches().length > 0}>
-        <ul class="rule-list" aria-label="Searches">
-          <For each={searches()}>
-            {(s) => (
-              <li>
-                <a class="rule-row" href={searchPath(s.id)}>
-                  <span class="rule-icon">
-                    <Icon name="search" />
-                  </span>
-                  <span class="rule-text">
-                    <span class="rule-label">
-                      {s.name || "Unnamed search"}
-                      <Show when={searchesChanged().changed.has(s.id)}>
-                        <span class="badge accent">{rules.saved().searches.some((x) => x.id === s.id) ? "Changed" : "New"}</span>
-                      </Show>
-                    </span>
-                    <span class="rule-summary">{searchSummary(s)}</span>
-                  </span>
-                  <Icon name="chevronRight" class="rule-chevron" />
-                </a>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Show>
-      <div class="actions">
-        <a class="button" href={to("/filters/templates")}>
-          <Icon name="briefcase" size={16} />
-          Add from templates
-        </a>
-        <button type="button" class="button quiet" disabled={searches().length >= MAX_SEARCHES} onClick={newSearch}>
-          <Icon name="plus" size={16} />
-          New empty search
-        </button>
-      </div>
-      <Show when={searches().length >= MAX_SEARCHES}>
-        <p class="field-hint">At most {MAX_SEARCHES} searches.</p>
-      </Show>
-      <div class="card-grid two">
-        <a class="link-card" href={to("/filters/preview")}>
-          <Icon name="eye" />
-          <span>
-            <strong>Preview and save</strong>
-            <span class="muted small">Test changes on recent ads before they are used.</span>
-          </span>
-        </a>
-        <a class="link-card" href={to("/filters/rerun")}>
-          <Icon name="refresh" />
-          <span>
-            <strong>Re-run on earlier ads</strong>
-            <span class="muted small">Decide recent ads again with the saved rules.</span>
-          </span>
-        </a>
-        <a class="link-card" href={to("/filters/file")}>
-          <Icon name="download" />
-          <span>
-            <strong>Import or export</strong>
-            <span class="muted small">Keep the rules as a file, or load one.</span>
-          </span>
-        </a>
+
+        <details class="disclosure panel-disclosure" open={optionalChanged()}>
+          <summary>
+            <span class="disclosure-title">
+              Optional &amp; advanced rules
+              <Show when={optionalChanged()}>
+                {" "}
+                <span class="badge accent">Changed</span>
+              </Show>
+            </span>
+            <span class="muted small">
+              {activeOptional().length === 0
+                ? "All off (employment, employers, requirements, reposts)"
+                : `${activeOptional().length} active · employment, employers, requirements, reposts`}
+            </span>
+            <Icon name="chevronDown" size={18} class="disclosure-chevron" />
+          </summary>
+          <div class="disclosure-body stack">
+            <ul class="rule-list" aria-label="Shared rules">
+              <For each={optionalSummaries()}>
+                {(s) => (
+                  <li>
+                    <a class="rule-row" href={iconOf(s.id).path}>
+                      <span class="rule-icon">
+                        <Icon name={iconOf(s.id).icon} />
+                      </span>
+                      <span class="rule-text">
+                        <span class="rule-label">
+                          {s.label}
+                          <Show when={changed().has(s.id)}>
+                            <span class="badge accent">Changed</span>
+                          </Show>
+                        </span>
+                        <span class={s.off ? "rule-summary off" : "rule-summary"}>{s.summary}</span>
+                      </span>
+                      <Icon name="chevronRight" class="rule-chevron" />
+                    </a>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <div class="actions">
+              <a class="button small quiet" href={to("/filters/rerun")}>
+                <Icon name="refresh" size={16} />
+                Re-run on earlier ads
+              </a>
+              <a class="button small quiet" href={to("/filters/file")}>
+                <Icon name="download" size={16} />
+                Import or export
+              </a>
+            </div>
+          </div>
+        </details>
       </div>
     </>
   );
@@ -337,7 +523,7 @@ function SelectedChips(props: { places: Places; regions: PlaceRegion[]; onChange
   );
 }
 
-function PlacePicker(props: { places: Places; regions: PlaceRegion[]; onChange: (update: (places: Places) => Places) => void }) {
+function PlacePicker(props: { places: Places; regions: PlaceRegion[]; onChange: (update: (places: Places) => Places) => void; bare?: boolean }) {
   const [search, setSearch] = createSignal("");
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
   const needle = () => search().trim().toLocaleLowerCase("sv-SE");
@@ -359,8 +545,8 @@ function PlacePicker(props: { places: Places; regions: PlaceRegion[]; onChange: 
       return next;
     });
 
-  return (
-    <Section>
+  const body = () => (
+    <>
       <label class="switch-row">
         <input type="checkbox" class="switch" checked={props.places.allSweden} onChange={(e) => {
             const on = e.currentTarget.checked;
@@ -437,7 +623,13 @@ function PlacePicker(props: { places: Places; regions: PlaceRegion[]; onChange: 
           </For>
         </ul>
       </Show>
-    </Section>
+    </>
+  );
+
+  return (
+    <Show when={props.bare} fallback={<Section>{body()}</Section>}>
+      <div class="stack">{body()}</div>
+    </Show>
   );
 }
 
@@ -689,12 +881,18 @@ function SearchOverview(props: { search: () => Search }) {
     navigate(`${to("/filters")}#searches`, { replace: true });
   };
 
+  const hasWords = () =>
+    props.search().title.require.length > 0 ||
+    props.search().title.exclude.length > 0 ||
+    props.search().description.require.length > 0 ||
+    props.search().description.exclude.length > 0;
+
   return (
     <>
       <PageHeader
         title={props.search().name || "Unnamed search"}
         back={{ href: `${to("/filters")}#searches`, label: "Filters" }}
-        lead="One kind of job you're looking for. An ad fits this search when it passes all of its rules; it is kept when it fits any of your searches and passes the shared rules."
+        lead="Pick occupations for this kind of job. Keyword lists are optional."
       />
       <Section>
         <label class="field">
@@ -712,23 +910,46 @@ function SearchOverview(props: { search: () => Search }) {
         </label>
       </Section>
       <ul class="rule-list" aria-label={`Rules of ${props.search().name}`}>
-        <For each={SEARCH_PARTS}>
-          {(part) => (
-            <li>
-              <a class="rule-row" href={searchPath(id(), part.id)}>
-                <span class="rule-icon">
-                  <Icon name={part.icon} />
-                </span>
-                <span class="rule-text">
-                  <span class="rule-label">{part.label}</span>
-                  <span class={parts()[part.id] === "Off" ? "rule-summary off" : "rule-summary"}>{parts()[part.id]}</span>
-                </span>
-                <Icon name="chevronRight" class="rule-chevron" />
-              </a>
-            </li>
-          )}
-        </For>
+        <li>
+          <a class="rule-row" href={searchPath(id(), "occupations")}>
+            <span class="rule-icon">
+              <Icon name="briefcase" />
+            </span>
+            <span class="rule-text">
+              <span class="rule-label">Occupations</span>
+              <span class={parts().occupations === "Off" ? "rule-summary off" : "rule-summary"}>{parts().occupations}</span>
+            </span>
+            <Icon name="chevronRight" class="rule-chevron" />
+          </a>
+        </li>
       </ul>
+      <details class="disclosure panel-disclosure" open={hasWords()}>
+        <summary>
+          <span class="disclosure-title">Optional keyword filters</span>
+          <span class="muted small">{hasWords() ? `Title: ${parts().title} · Text: ${parts().description}` : "Off (let occupations & rating decide)"}</span>
+          <Icon name="chevronDown" size={18} class="disclosure-chevron" />
+        </summary>
+        <div class="disclosure-body stack">
+          <ul class="rule-list" aria-label={`Keyword rules of ${props.search().name}`}>
+            <For each={SEARCH_PARTS.filter((p) => p.id !== "occupations")}>
+              {(part) => (
+                <li>
+                  <a class="rule-row" href={searchPath(id(), part.id)}>
+                    <span class="rule-icon">
+                      <Icon name={part.icon} />
+                    </span>
+                    <span class="rule-text">
+                      <span class="rule-label">{part.label}</span>
+                      <span class={parts()[part.id] === "Off" ? "rule-summary off" : "rule-summary"}>{parts()[part.id]}</span>
+                    </span>
+                    <Icon name="chevronRight" class="rule-chevron" />
+                  </a>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </details>
       <Problems />
       <div class="actions">
         <button type="button" class="button" disabled={rules.current().searches.length >= MAX_SEARCHES} onClick={duplicate}>
@@ -965,7 +1186,7 @@ export function PreviewPage() {
   const key = () => profileKey(rules.current());
   const problems = () => profileProblems(rules.current());
   const fresh = () => preview()?.key === key();
-  const canSave = () => problems().length === 0 && fresh() && (rules.dirty() || rules.version() === 0) && bringValid() && !saving();
+  const canSave = () => problems().length === 0 && (rules.dirty() || rules.version() === 0) && bringValid() && !saving();
   const changed = () => changedGroups(rules.saved(), rules.current());
   const searchChanges = () => changedSearches(rules.saved(), rules.current());
 
@@ -1150,7 +1371,7 @@ export function PreviewPage() {
               Discard changes
             </button>
           </div>
-          <p class="field-hint">{fresh() ? "Previewed: ready to save." : "Save is enabled once these exact rules have been previewed."}</p>
+          <p class="field-hint">{fresh() ? "Previewed: ready to save." : "You can save right away, or wait for the preview count above."}</p>
         </Section>
       </Show>
     </>

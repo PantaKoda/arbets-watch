@@ -1,7 +1,7 @@
 // One ad: what it is, what you can do with it, its papers, history, decisions and ratings, and the ad's own text.
 // Everything here came from the ad or from a worker: text only.
 import { Errored, For, Loading, Show, createMemo, createSignal, onSettled } from "solid-js";
-import { runAction } from "./actions";
+import { excludeEmployer, runAction } from "./actions";
 import { api } from "./api";
 import { adLanguage, englishFor, setAdLanguage, shownTitle, translating, translatingText } from "./english";
 import { History } from "./History";
@@ -82,6 +82,12 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
     setBusy(false);
   };
 
+  const blockEmployer = async () => {
+    setBusy(true);
+    await excludeEmployer(item());
+    setBusy(false);
+  };
+
   return (
     <>
       <header class="ad-head">
@@ -120,6 +126,11 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
               </button>
             )}
           </For>
+          <Show when={item().employer && item().state !== "applied"}>
+            <button type="button" class="button quiet" disabled={busy()} onClick={blockEmployer}>
+              Exclude employer
+            </button>
+          </Show>
           <Show when={adLink(item().url)}>
             {(href) => (
               <a class="button quiet" href={href()} target="_blank" rel="noopener noreferrer">
