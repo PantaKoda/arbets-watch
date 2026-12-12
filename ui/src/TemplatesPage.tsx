@@ -3,20 +3,21 @@
 // "Try it" previews one template as the only search, with the person's shared rules, without loading anything.
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createSignal } from "solid-js";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import { helpHref } from "./Help";
 import { Icon } from "./Icon";
 import { MAX_SEARCHES, profileProblems } from "./logic";
 import { to } from "./nav";
 import { Callout, PageHeader } from "./Page";
-import { previewDays, setPreview, setTemplatesChosen, templatesChosen, useRules } from "./rules";
-import { failed, say } from "./state";
+import { draftSaved, previewDays, setPreview, setTemplatesChosen, templatesChosen, useRules } from "./rules";
+import { failed, reloadForms, say } from "./state";
 import { TEMPLATES, TEMPLATE_GROUPS, addTemplates, templateSummary, tryTemplate, type FilterTemplate } from "./templates";
-import type { Preview } from "./types";
+import type { BringInAnswer, Preview } from "./types";
 
 export function TemplatesPage() {
   const rules = useRules();
   const navigate = useNavigate();
+  const [saving, setSaving] = createSignal(false);
   const chosen = () => TEMPLATES.filter((t) => templatesChosen().has(t.id));
   const room = () => MAX_SEARCHES - rules.current().searches.length;
 
@@ -38,6 +39,48 @@ export function TemplatesPage() {
         (skipped > 0 ? ` ${skipped} not added: at most ${MAX_SEARCHES} searches.` : ""),
     );
     navigate(to("/filters/preview"));
+  };
+
+  const addAndSave = async () => {
+    const picked = chosen();
+    if (picked.length === 0 || saving()) return;
+    const { profile, added } = addTemplates(rules.current(), picked);
+    if (added === 0) {
+      say(`You already have ${MAX_SEARCHES} searches, the most there can be. Remove one first.`, { error: true });
+      return;
+    }
+    if (profileProblems(profile).length > 0) {
+      rules.replace(profile);
+      setTemplatesChosen(new Set<string>());
+      say("Fix your shared rules (places or working hours) before saving.", { error: true });
+      navigate(to("/filters"));
+      return;
+    }
+    setSaving(true);
+    try {
+      const days = previewDays();
+      const answer = await api<{ version: number; bringIn?: BringInAnswer }>("/api/pipeline/profile", {
+        profile,
+        baseVersion: rules.version(),
+        bringInDays: days,
+      });
+      draftSaved();
+      setTemplatesChosen(new Set<string>());
+      reloadForms();
+      const names = picked.slice(0, added).map((t) => `“${t.name}”`).join(", ");
+      const b = answer.bringIn;
+      say(
+        b && b.added + b.changed > 0
+          ? `Added ${names} and saved (v${answer.version}). Bringing in ads from the last ${days} days.`
+          : `Added ${names} and saved (v${answer.version}).`,
+      );
+      navigate(to("/review"));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) say(error.message, { error: true });
+      else failed(error);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -79,12 +122,16 @@ export function TemplatesPage() {
               </span>
             </p>
             <div class="actions">
-              <button type="button" class="button quiet" onClick={() => setTemplatesChosen(new Set<string>())}>
+              <button type="button" class="button quiet" disabled={saving()} onClick={() => setTemplatesChosen(new Set<string>())}>
                 Clear
               </button>
-              <button type="button" class="button primary" onClick={add}>
+              <button type="button" class="button" disabled={saving()} onClick={add}>
                 <Icon name="plus" size={16} />
                 {chosen().length === 1 ? "Add as a search" : `Add ${chosen().length} as searches`}
+              </button>
+              <button type="button" class="button primary" disabled={saving()} onClick={addAndSave}>
+                <Icon name="check" size={16} />
+                {saving() ? "Saving…" : "Add and show ads"}
               </button>
             </div>
           </div>

@@ -34,7 +34,7 @@ export function Banners(props: { show: readonly BannerKind[] }) {
               title="No filters saved yet"
               action={
                 <>
-                  <a class="button small primary" href={to("/filters/places")}>
+                  <a class="button small primary" href={to("/filters")}>
                     Set up filters
                   </a>
                   <a class="button small quiet" href={to("/filters/templates")}>

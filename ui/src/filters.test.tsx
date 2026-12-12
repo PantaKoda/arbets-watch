@@ -81,18 +81,18 @@ test("a rule page edits the draft; the unsaved bar leads to a preview of exactly
   checkbox("Not given").click();
   await until(() => expect(document.querySelector(".unsaved-bar")?.textContent).toContain("1 part of the rules changed"));
 
-  // The overview shows the new value and marks the group as changed; the draft survives moving between pages.
+  // The overview shows the inline Working hours section marked as changed; the draft survives moving between pages.
   history.set({ value: "/app/filters" });
   await until(() => expect(document.querySelector("h1")?.textContent).toBe("Filters"));
-  const hours = [...document.querySelectorAll(".rule-row")].find((r) => r.textContent?.includes("Working hours"))!;
-  expect(hours.textContent).toContain("Full time");
-  expect(hours.textContent).toContain("Changed");
+  const hoursHeading = [...document.querySelectorAll("section.panel")].find((s) => s.querySelector("h2")?.textContent?.includes("Working hours"))!;
+  expect(hoursHeading.textContent).toContain("Changed");
+  expect(hoursHeading.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
   expect(document.body.textContent).toContain("No filters saved yet");
   // Both the page and the first-run notice lead to the guide's filters section.
   const guide = [...document.querySelectorAll('a[href="/app/help#filters"]')].map((a) => (a.closest(".callout") ? "notice" : "page"));
   expect(guide.sort()).toEqual(["notice", "page"]);
 
-  document.querySelector<HTMLAnchorElement>(".unsaved-bar a.button.primary")!.click();
+  document.querySelector<HTMLAnchorElement>('.unsaved-bar a[href="/app/filters/preview"]')!.click();
   await until(() => expect(history.get()).toBe("/app/filters/preview"));
   await until(() => expect(bodyOf(fetch, "/api/pipeline/profile/preview")?.profile.worktime).toEqual(["full"]));
   await until(() => expect(document.querySelector(".stat-value")?.textContent).toBe("40"));
@@ -120,7 +120,7 @@ test("searches: a new one has its own address and pages; the preview counts each
   render(() => <App history={history} />);
   await until(() => expect(document.querySelector("h1")?.textContent).toBe("Filters"));
   expect(document.querySelector('[aria-label="Shared rules"]')?.textContent).toContain("Employment type and duration");
-  expect(document.body.textContent).toContain("No searches: the shared rules alone decide.");
+  expect(document.body.textContent).toContain("Any job in your places & hours");
 
   button("New empty search").click();
   await until(() => expect(history.get()).toBe("/app/filters/searches/new-search"));
@@ -162,4 +162,95 @@ test("searches: a new one has its own address and pages; the preview counts each
   expect(main).toContain("Kept by each search");
   expect(main).toContain("Occupation and employment are not known yet for 9 ads");
   expect(main).toContain("So 6 of the kept ads pass only for now");
+});
+
+test("one-page Filters lets you quick-add a search and save directly without going through Preview, with optional rules collapsed", async () => {
+  const fetch = serve({ ...emptyProfile(), worktime: ["full"] }, 1);
+  const history = memoryHistory("/app/filters");
+  render(() => <App history={history} />);
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("Filters"));
+
+  // Optional & advanced rules start collapsed so soft rules aren't in the way.
+  const advanced = document.querySelector<HTMLDetailsElement>("details.panel-disclosure")!;
+  expect(advanced.open).toBe(false);
+
+  // Quick-add a job search directly on the Filters page.
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Quick add a job search"]')!;
+  input.value = "Python";
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await until(() => expect(button("Add").disabled).toBe(false));
+  button("Add").click();
+  await until(() => expect(document.querySelector(".unsaved-bar")).not.toBeNull());
+
+  // Save directly without visiting Preview.
+  button("Save and show ads").click();
+  await until(() => expect(bodyOf(fetch, "/api/pipeline/profile")).toMatchObject({
+    baseVersion: 1,
+    bringInDays: 30,
+    profile: { searches: [{ name: "Python", title: { require: ["python"], exclude: [] } }] },
+  }));
+  await until(() => expect(history.get()).toBe("/app/review"));
+});
+
+test("Rating preferences shows one primary box by default and collapses extra fields unless filled", async () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/pipeline/status") return json({ ...status, profileVersion: 1 });
+    if (url === "/api/pipeline/preferences" && init?.method === "GET") {
+      return json({ version: 1, wants: "Python backend", avoids: "", dealBreakers: "", maxLength: 4000 });
+    }
+    if (url === "/api/pipeline/preferences" && init?.method === "POST") return json({ version: 2 });
+    return new Response("{}", { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  const history = memoryHistory("/app/rating/preferences");
+  render(() => <App history={history} />);
+  await until(() => expect(document.querySelector("h1")?.textContent).toBe("Preferences"));
+
+  const more = document.querySelector<HTMLDetailsElement>("details.inline-disclosure")!;
+  expect(more.open).toBe(false);
+  const wants = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  wants.value = "Python backend in Gothenburg";
+  wants.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await until(() => expect(button("Save preferences").disabled).toBe(false));
+  button("Save preferences").click();
+  await until(() => expect(bodyOf(fetch, "/api/pipeline/preferences")).toMatchObject({
+    baseVersion: 1,
+    wants: "Python backend in Gothenburg",
+    avoids: "",
+    dealBreakers: "",
+  }));
+});
+
+test("Exclude employer on an ad appends the employer to the saved filters and skips the ad in one tap", async () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const ad = {
+    item: {
+      id: "99", state: "new", headline: "Konsult", employer: "Spam Bemanning AB", place: "Göteborg",
+      ratingGaps: [], corrected: false, unpublished: false, canUndo: false, stateUtc: "2026-12-10T00:00:00Z",
+    },
+    detailsStatus: "ok", description: "Text", requirements: [], textDropped: false, origin: "feed",
+    ratings: [], decisions: [], events: [],
+  };
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/pipeline/status") return json({ ...status, profileVersion: 2 });
+    if (url === "/api/pipeline/candidates/99") return json(ad);
+    if (url === "/api/pipeline/candidates/99/action") return json({ result: "done", item: { ...ad.item, state: "skipped" } });
+    if (url === "/api/pipeline/profile" && init?.method === "GET") return json({ version: 2, profile: emptyProfile(), rules: [] });
+    if (url === "/api/pipeline/profile" && init?.method === "POST") return json({ version: 3 });
+    return new Response("{}", { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  const history = memoryHistory("/app/ad/99");
+  render(() => <App history={history} />);
+  await until(() => expect(document.querySelector("#ad-title")?.textContent).toBe("Konsult"));
+
+  button("Exclude employer").click();
+  await until(() => expect(bodyOf(fetch, "/api/pipeline/profile")).toMatchObject({
+    baseVersion: 2,
+    profile: { excludeEmployers: ["Spam Bemanning AB"] },
+  }));
+  await until(() => expect(bodyOf(fetch, "/api/pipeline/candidates/99/action")).toEqual({ action: "skip", reasons: ["employer"] }));
 });
