@@ -1,7 +1,7 @@
 // One ad: what it is, what you can do with it, its papers, history, decisions and ratings, and the ad's own text.
 // Everything here came from the ad or from a worker: text only.
 import { Errored, For, Loading, Show, createMemo, createSignal, onSettled } from "solid-js";
-import { excludeEmployer, runAction } from "./actions";
+import { runAction } from "./actions";
 import { api } from "./api";
 import { adLanguage, englishFor, setAdLanguage, shownTitle, translating, translatingText } from "./english";
 import { History } from "./History";
@@ -13,7 +13,7 @@ import {
 import { Facts, Load } from "./Page";
 import { useStatus } from "./Shell";
 import { act, epoch, now, say } from "./state";
-import type { CandidateDetail, DecisionRecord, SearchMatch, TextAnswer } from "./types";
+import type { CandidateDetail, DecisionRecord, TextAnswer } from "./types";
 
 /** How often an open ad whose text is still being fetched looks again. */
 const TEXT_POLL_MS = 5_000;
@@ -82,12 +82,6 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
     setBusy(false);
   };
 
-  const blockEmployer = async () => {
-    setBusy(true);
-    await excludeEmployer(item());
-    setBusy(false);
-  };
-
   return (
     <>
       <header class="ad-head">
@@ -126,11 +120,6 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
               </button>
             )}
           </For>
-          <Show when={item().employer && item().state !== "applied"}>
-            <button type="button" class="button quiet" disabled={busy()} onClick={blockEmployer}>
-              Exclude employer
-            </button>
-          </Show>
           <Show when={adLink(item().url)}>
             {(href) => (
               <a class="button quiet" href={href()} target="_blank" rel="noopener noreferrer">
@@ -159,11 +148,6 @@ function AdBody(props: { d: CandidateDetail; fromCheck: boolean }) {
         </p>
         <Show when={item().corrected}>
           <p class="muted small">You kept this although the rule “{item().decisionRuleName ?? ""}” dropped it.</p>
-        </Show>
-        <Show when={(item().matchedSearches ?? []).length > 0}>
-          <p class="badges" aria-label="Kept by your searches">
-            <SearchBadges matched={item().matchedSearches} />
-          </p>
         </Show>
         <Show when={item().rating}>
           <p>
@@ -562,19 +546,5 @@ function JobFacts(props: { d: CandidateDetail }) {
       <h2>The job</h2>
       <Facts rows={rows()} />
     </section>
-  );
-}
-
-/** The searches an ad was kept by, as labels. */
-export function SearchBadges(props: { matched: SearchMatch[] | undefined }) {
-  return (
-    <For each={props.matched ?? []}>
-      {(s) => (
-        <span class="badge accent search-badge" title={`Kept by your search “${s.name}”`}>
-          <Icon name="search" size={12} />
-          <span class="search-badge-name">{s.name}</span>
-        </span>
-      )}
-    </For>
   );
 }

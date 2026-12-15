@@ -457,42 +457,16 @@ public sealed class PipelineService : IAsyncDisposable
         var wouldChange = reevaluable.Count(e => StateFor(e.Decision) != e.Candidate.State);
         var awaiting = (await Store.CountStatesAsync(ct).ConfigureAwait(false))[States.Pending];
 
-        // Not decided yet: waiting for details, or not in the pipeline at all. Both are decided on the mirror's facts.
+        // Not decided yet: waiting for details, or not in the pipeline at all. Places and working hours decide both immediately.
         var pending = await Store.ListPendingAsync(since, ct).ConfigureAwait(false);
         var missing = await CacheAdsNotInPipelineAsync(draft.ToFilter(), since, now, ct).ConfigureAwait(false);
-        var facets = await Store.GetFacetsAsync([.. pending.Select(c => c.Id), .. missing.Select(r => r.Ad.Id)], ct).ConfigureAwait(false);
-        var undecided = pending
+        var decided = pending
             .Select(c => (Sample: new PreviewSample(c.Id, c.Headline, c.Employer, c.Place, string.Empty, string.Empty), Input: c.ToRuleInput(), Earlier: false))
             .Concat(missing.Select(r => (Sample: new PreviewSample(r.Ad.Id, r.Ad.Headline, r.Ad.Employer, DisplayText.Place(r.Ad), string.Empty, string.Empty),
                 Input: ToNewCandidate(r).ToRuleInput(), Earlier: true)))
-            .Select(u => u with
-            {
-                Input = u.Input with { Facts = facets.TryGetValue(u.Input.Id, out var f) ? f.ToFacts(u.Input.Headline, u.Input.Employer) : null },
-            })
             .OrderBy(u => u.Input.When).ThenBy(u => u.Input.Id, StringComparer.Ordinal)
+            .Select(u => (u.Sample, u.Input, u.Earlier, Decision: RuleEngine.Evaluate(draft, u.Input, _places)))
             .ToList();
-
-        // Repost detection sees the stored fingerprints and, as a re-run would record them one by one, these ads' own.
-        var extra = undecided
-            .Where(u => u.Input.Facts?.OrgNumber is not null)
-            .Select(u => (u.Input.Id, Org: u.Input.Facts!.OrgNumber!, Key: RuleEngine.HeadlineKey(u.Input.Headline), At: u.Input.When))
-            .ToLookup(x => (x.Org, x.Key));
-        var decided = await Store.WithRepostsAsync(stored =>
-        {
-            RepostLookup lookup = (adId, org, key, from, when) =>
-            {
-                var mine = extra[(org, key)]
-                    .Where(x => x.Id != adId && x.At >= from && (x.At < when || (x.At == when && string.CompareOrdinal(x.Id, adId) < 0)))
-                    .OrderBy(x => x.At).ThenBy(x => x.Id, StringComparer.Ordinal)
-                    .Select(x => new RepostMatch(x.Id, x.At))
-                    .FirstOrDefault();
-                var theirs = stored(adId, org, key, from, when);
-                return mine is null ? theirs
-                    : theirs is null ? mine
-                    : theirs.When < mine.When || (theirs.When == mine.When && string.CompareOrdinal(theirs.AdId, mine.AdId) < 0) ? theirs : mine;
-            };
-            return undecided.Select(u => (u.Sample, u.Input, u.Earlier, Decision: RuleEngine.Evaluate(draft, u.Input, _places, lookup))).ToList();
-        }, ct).ConfigureAwait(false);
 
         var earlier = decided.Where(d => d.Earlier).ToList();
         var estimate = new EarlierEstimate(
@@ -508,13 +482,13 @@ public sealed class PipelineService : IAsyncDisposable
         var total = new PreviewTotal(
             all.Count,
             all.Count(a => a.Decision.Kept),
-            all.Count(a => a.Decision.Kept && a.Decision.Unsure),
+            0,
             all.Count(a => a.Decision.Verdict == Verdict.Dropped),
             all.Count(a => a.Decision.Verdict == Verdict.Duplicate),
             PerRule(all.Select(a => a.Decision)),
-            [.. draft.Searches.Select(s => new SearchCount(s.Id, s.Name, all.Count(a => a.Decision.Kept && a.Decision.Matched.Any(m => m.Id == s.Id))))],
-            decided.Count(d => d.Input.Facts is null),
-            decided.Count(d => d.Input.Facts is not null),
+            [],
+            0,
+            0,
             [.. all.Where(a => a.Decision.Kept).OrderByDescending(a => a.When).Take(12).Select(a => a.Sample)]);
 
         return new PreviewResult(
@@ -559,22 +533,12 @@ public sealed class PipelineService : IAsyncDisposable
         var since = now.AddDays(-days);
         var changed = await Store.ReevaluateAsync(since, Decider(current.Profile), current.Version.Version, now, ct).ConfigureAwait(false);
         var missing = await CacheAdsNotInPipelineAsync(current.Profile.ToFilter(), since, now, ct).ConfigureAwait(false);
-        var facets = await Store.GetFacetsAsync([.. missing.Select(r => r.Ad.Id)], ct).ConfigureAwait(false);
-        var likely = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in missing)
-        {
-            var input = ToNewCandidate(row).ToRuleInput();
-            if (!facets.TryGetValue(row.Ad.Id, out var facet) ||
-                RuleEngine.Evaluate(current.Profile, input with { Facts = facet.ToFacts(input.Headline, input.Employer) }, _places, NoReposts).Kept)
-            {
-                likely.Add(row.Ad.Id);
-            }
-        }
 
+        // Every ad that passed the profile's places and working hours is kept.
         var added = await Store.InsertCandidatesAsync([.. missing.Select(ToNewCandidate)], "backfill", now,
-            ad => likely.Contains(ad.Id) ? now - LikelyFirst : now, ct).ConfigureAwait(false);
-        var result = new BringInResult(changed, added, likely.Count, now);
-        await Store.SetMetaAsync(MetaKeys.LastBringIn, JsonSerializer.Serialize(new BringInMark(PipelineStore.Ms(now), days, changed, added, likely.Count)), ct)
+            _ => now - LikelyFirst, ct).ConfigureAwait(false);
+        var result = new BringInResult(changed, added, added, now);
+        await Store.SetMetaAsync(MetaKeys.LastBringIn, JsonSerializer.Serialize(new BringInMark(PipelineStore.Ms(now), days, changed, added, added)), ct)
             .ConfigureAwait(false);
         Wake();
         return result;
@@ -621,8 +585,6 @@ public sealed class PipelineService : IAsyncDisposable
     /// <summary>How far ahead of other ads a bring-in queues its likely matches, and an opened ad goes ahead of those.</summary>
     private static readonly TimeSpan LikelyFirst = TimeSpan.FromDays(1);
     private static readonly TimeSpan HurriedFirst = TimeSpan.FromDays(2);
-
-    private static RepostMatch? NoReposts(string adId, string org, string key, DateTimeOffset from, DateTimeOffset when) => null;
 
     private async Task<List<AdRow>> CacheAdsNotInPipelineAsync(AdFilter filter, DateTimeOffset since, DateTimeOffset now, CancellationToken ct)
     {

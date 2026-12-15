@@ -269,97 +269,35 @@ ever recorded automatically.
 
 ## Rules
 
-A watch profile is versioned JSON (`schema: 2`), edited on the Filters screens or loaded from a file. It has **shared
-rules**, which every ad must pass, and up to 20 **searches**, each saying what kind of job is wanted. An ad is kept when
-it passes the shared rules **and at least one search**; with no searches the shared rules alone decide. So a Python
-developer search and a warehouse search sit side by side, and a warehouse ad needn't mention Python.
+A watch profile is versioned JSON (`schema: 2`), edited on the Filters screen (`/app/filters`) or loaded from a file.
+It keeps **only the two hard filters from the JobTech API itself**:
 
-| Rule (id) | Part | Drops an ad when |
-|---|---|---|
-| Places (`places`) | shared | Outside the chosen län/kommuner, with the main list's semantics (a whole län includes region-only ads; All of Sweden includes missing municipality). |
-| Working hours (`worktime`) | shared | Not one of full, part, not specified. |
-| Occupation field / group (`occupationField`, `occupationGroup`) | search | Keep-only: not one of the chosen concepts. Exclude: one of them. |
-| Employment type / duration (`employmentType`, `duration`) | shared | The same, for those concepts. |
-| Employers (`employer`) | shared | The name contains an entry, or the organisation number equals one (either way written). |
-| Driving licence / experience (`drivingLicence`, `experience`) | shared | Switched on and the ad requires it. |
-| Title / description words (`titleExclude`, `titleRequire`, `descriptionExclude`, `descriptionRequire`) | search | Exclude: contains any entry. Require: contains none. |
-| No search fits (`searches`) | | With two or more searches, the ad fits none of them. |
-| Repost (`repost`) | shared | The same organisation number posted the same normalised title (letters and digits only, case ignored) within N days (default 30): the later ad becomes a `duplicate` of the first. |
-
-A search has an `id` (1–40 of `a-z 0-9 -`, starting with a letter or digit; the interface makes it from the name and
-never changes it, so the address and the recorded matches survive a rename), a `name` (1–60 characters, no control
-characters, unique ignoring case) and its own `occupationFields`, `occupationGroups`, `title` and `description` rules
-with the same limits as before. A search with no rules fits every ad.
+| Rule (id) | Drops an ad when |
+|---|---|
+| Places (`places`) | Outside the chosen län/kommuner, with the main list's semantics (a whole län includes region-only ads; All of Sweden includes missing municipality). |
+| Working hours (`worktime`) | Not one of full, part, not specified. |
 
 ```json
-{ "schema": 2, "places": {"municipalities": ["PVZL_BQT_XtL"]}, "worktime": ["full", "none"],
-  "excludeEmployers": [], "dropIfDrivingLicenceRequired": false, "dropIfExperienceRequired": false,
-  "employmentTypes": {"mode": "off", "concepts": []}, "durations": {"mode": "off", "concepts": []},
-  "repost": {"enabled": true, "days": 30},
-  "searches": [
-    {"id": "python-developer", "name": "Python developer",
-     "occupationGroups": {"mode": "keepOnly", "concepts": [{"id": "DJh5_yyF_hEM", "label": "Mjukvaru- och systemutvecklare m.fl."}]},
-     "description": {"require": ["python"], "exclude": []}},
-    {"id": "warehouse-worker", "name": "Warehouse worker",
-     "occupationGroups": {"mode": "keepOnly", "concepts": [{"id": "kLyY_rwr_aJr", "label": "Lager- och terminalpersonal"}]}} ] }
+{
+  "schema": 2,
+  "places": { "allSweden": false, "regions": [], "municipalities": ["PVZL_BQT_XtL"] },
+  "worktime": ["full", "none"]
+}
 ```
 
-**Which rule is named.** The rules run in the table's order, a search counting as its own rules, and the first that
-fails is named. With one search this is exactly the decision one rule set made before searches existed: same verdict,
-same rule. With several, a shared rule that fails is named as before; an ad that passes the shared rules but fits no
-search is dropped by `searches`, and the sentence names the search it came nearest to (the one that passed the most of
-its rules; when several tie, the first of them, introduced with "For example" instead): `Dropped: matched none of your
-2 searches. Nearest, “Python developer”: the description has none of “python”.` A kept ad's sentence names every
-search it fitted, e.g. `Kept: in Göteborg, Heltid, matches “Warehouse worker” (occupation group “Lager- och
-terminalpersonal”).`, and every fitted search is stored with it
-(`matched_searches`).
+**Old rules keep working.** Existing saved `schema: 1` and `schema: 2` profiles (or older exported files) that contain
+legacy soft-filter fields (`searches`, `occupationFields`, `occupationGroups`, `employmentTypes`, `durations`,
+`excludeEmployers`, `dropIfDrivingLicenceRequired`, `dropIfExperienceRequired`, `title`, `description`, `repost`) are
+accepted on read: their `places` and `worktime` are preserved and the legacy fields are ignored. Any other unknown
+property or unsupported schema number is refused.
 
-**Old rules keep working.** A `schema: 1` profile (a saved version, a rules file exported before searches, a script
-posting the old shape) is read as the same shared rules plus one search, `{"id":"my-search","name":"My search"}`,
-holding its occupation and word rules; without any such rules it has no search. It decides the same ads with the same
-rule (`SearchTests.A_schema_1_profile_decides_exactly_as_before`). Saved versions stay as they were written;
-`GET /api/pipeline/profile` returns the version in force in today's form. Any other schema number is refused.
-
-Words match case-insensitively inside longer words ("lärare" matches "förskollärare"), because Swedish compounds would
-otherwise defeat whole-word matching, and a word on both lists of a search means the ad doesn't fit that search
-(another search may still keep it). A rule that needs details is skipped when they are missing, and the reason says so
-("…; details couldn't be fetched, so occupation was not checked").
-
-Occupation concepts are offered from the ads seen in the last 30 days (with counts), so no taxonomy is bundled; a
-concept ID can also be typed. A chosen concept that hasn't been seen lately stays on the screen.
-
-**Preview before saving.** Preview decides, read-only and through the same rule function the pipeline uses, **every
-ad of the last N days once**: pipeline ads with their details, exactly as a re-run decides them; ads still waiting for
-details and ads that never entered the pipeline on the facts in `ad_facet` (occupation, employment, organisation
-number, licence and experience) with the same repost lookup. Only description words can't be checked there (the text
-is fetched only for pipeline ads), and occupation and employment can't for an ad the server hasn't seen in a snapshot
-yet. An ad kept only because such a rule was skipped counts as **unsure**, so the interface shows the number kept as
-a range (`kept − unsure` to `kept`) and says how many ads lacked facts or text. It also shows the count kept by each
-search (an ad fitting two counts under both), drops per rule, sample ads, and for ads already in the pipeline how many
-would move if re-run. For the rules that need no fetched text, the preview's kept count equals what a save, re-run and
-detail fetch then keep (`SearchTests.The_preview_counts_what_saving_and_re_running_then_keep`). Save is enabled only
-after a preview of exactly the current form, and refuses with 409 if someone saved in between.
-
-**Saved rules apply to future ads.** Ads already in the pipeline keep their decision until they are brought in: when
-saving (`bringInDays` on the save, the interface's default) or later with "Re-run saved rules" for a chosen period. A
-bring-in decides again every ad nobody has rated or acted on (new, filtered, duplicate; not corrected), and takes in
-that period's ads that never entered the pipeline. Those get their details fetched and are then decided, as before; the
-order is new: the ads the mirror's facts say would be kept, or whose facts are unknown, are queued a day ahead of the
-rest, so To review fills first (oldest first within each group, so reposts are found as the preview counts them). Every
-ad is still decided on its fetched details, so the preview-equals-re-run promise holds. The bring-in's start and counts
-are kept in `meta` (`bringin.last`) for the progress panel. The preview's "would change" equals the re-run's count (tested). A
-re-run also brings the recorded searches up to date, for example after a search is renamed.
+**Preview and saving.** Saving works directly from `/app/filters` (with `bringInDays`, default 30, bringing matching
+recent ads into To review) without requiring a separate preview step. Preview (`/app/filters/preview`) remains
+available to count matching ads before saving, and Re-run (`/app/filters/rerun`) applies saved filters to earlier ads.
 
 **First start.** Nothing in the cache when rules are first saved becomes a candidate: the feeder starts from the
 save, and if the cache's first snapshot completes after the save, that snapshot is the baseline too. A reset or
 restored cache restarts watching from that moment instead of taking every ad for new.
-
-**Upgrading to searches (schema version 3).** On the first start of this version the server applies migration 3
-(adds `candidate.matched_searches` with an index, and `ad_facet`), records when facts started being kept, and asks
-the cache for one full JobStream snapshot even if the weekly one isn't due, to fill `ad_facet`. Until it completes, the
-preview counts ads without facts as unsure. Saved rules carry over as described above; nothing else is needed.
-Backup ZIPs made before the upgrade are restored with the server version that made them, then the new version is
-started, as for any schema change.
 
 ### Owner API fields
 

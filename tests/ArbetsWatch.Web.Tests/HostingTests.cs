@@ -407,12 +407,12 @@ public sealed class HostingTests
     }
 
     [Fact]
-    public async Task Searches_reach_the_lists_and_the_worker_and_old_rule_files_still_save()
+    public async Task Old_rule_files_still_save_keeping_only_places_and_working_hours()
     {
         await using var web = await PrivateAsync();
         var pipeline = web.Pipeline!;
 
-        // A script that still posts a schema 1 file is accepted; the rules come back in today's form, as one search.
+        // A legacy schema 1 profile with soft rules is accepted; only places and working hours are kept.
         var old = await web.Http.PostAsJsonAsync("/api/pipeline/profile", new
         {
             profile = new { schema = 1, places = new { municipalities = new[] { WebFixture.Goteborg } }, worktime = new[] { "full" }, title = new { require = new[] { "utvecklare" } } },
@@ -421,23 +421,8 @@ public sealed class HostingTests
         Assert.Equal(HttpStatusCode.OK, old.StatusCode);
         var stored = (await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/profile")).GetProperty("profile");
         Assert.Equal(2, stored.GetProperty("schema").GetInt32());
-        Assert.Equal("My search", stored.GetProperty("searches")[0].GetProperty("name").GetString());
-
-        var profile = new
-        {
-            schema = 2,
-            places = new { municipalities = new[] { WebFixture.Goteborg } },
-            worktime = new[] { "full" },
-            searches = new object[]
-            {
-                new { id = "dev", name = "Developer", title = new { require = new[] { "utvecklare" } } },
-                new { id = "warehouse", name = "Warehouse", title = new { require = new[] { "lager" } } },
-            },
-        };
-        var preview = await web.Http.PostAsJsonAsync("/api/pipeline/profile/preview", new { profile, days = 7 });
-        var total = (await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("total");
-        Assert.Equal(["dev", "warehouse"], total.GetProperty("perSearch").EnumerateArray().Select(s => s.GetProperty("id").GetString()));
-        Assert.Equal(HttpStatusCode.OK, (await web.Http.PostAsJsonAsync("/api/pipeline/profile", new { profile, baseVersion = 1 })).StatusCode);
+        Assert.Equal(["full"], stored.GetProperty("worktime").EnumerateArray().Select(w => w.GetString()));
+        Assert.False(stored.TryGetProperty("searches", out _));
 
         await Task.Delay(5);
         var now = DateTimeOffset.UtcNow;
@@ -450,19 +435,13 @@ public sealed class HostingTests
         await pipeline.FetchDetailsAsync();
 
         var review = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=review");
-        var labels = review.GetProperty("items").EnumerateArray()
-            .ToDictionary(i => i.GetProperty("id").GetString()!, i => i.GetProperty("matchedSearches")[0].GetProperty("name").GetString());
-        Assert.Equal("Developer", labels["5100"]);
-        Assert.Equal("Warehouse", labels["5101"]);
-
-        var onlyWarehouse = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=review&search=warehouse");
-        Assert.Equal("5101", Assert.Single(onlyWarehouse.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, (await web.Http.GetAsync("/api/pipeline/candidates?tab=review&search=Not%20an%20id")).StatusCode);
+        var ids = review.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["5100", "5101"], ids);
 
         var claim = await web.Http.SendAsync(Request("POST", "/api/worker/triage/claim", """{"claimId":"claim-87654321","max":5}""", Triage));
         var claimed = (await claim.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()
-            .ToDictionary(i => i.GetProperty("id").GetString()!, i => i.GetProperty("matchedSearches")[0].GetProperty("id").GetString());
-        Assert.Equal("warehouse", claimed["5101"]);
+            .Select(i => i.GetProperty("id").GetString()!).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["5100", "5101"], claimed);
     }
 
     [Fact]
@@ -484,7 +463,6 @@ public sealed class HostingTests
             schema = 2,
             places = new { municipalities = new[] { WebFixture.Goteborg } },
             worktime = new[] { "full" },
-            searches = new object[] { new { id = "dev", name = "Developer", title = new { require = new[] { "utvecklare" } } } },
         };
 
         // Before anything: no bring-in in the status (null fields are left out). A bad number of days saves nothing.
@@ -508,13 +486,14 @@ public sealed class HostingTests
         Assert.Equal((7, added), (bringIn.GetProperty("days").GetInt32(), bringIn.GetProperty("added").GetInt32()));
         Assert.InRange(bringIn.GetProperty("left").GetInt32(), 1, added);
 
-        // Read (by the host's own loop or here): the developer ad is in To review; 5202, with no details, still waits.
+        // Read (by the host's own loop or here): both 5200 and 5201 are in To review; 5202, with no details, still waits.
         await web.Pipeline!.FetchDetailsAsync();
         var status = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/status");
         Assert.Equal(status.GetProperty("states").GetProperty("pending").GetInt32(), status.GetProperty("bringIn").GetProperty("left").GetInt32());
         Assert.InRange(status.GetProperty("bringIn").GetProperty("left").GetInt32(), 1, added - 2);
         var review = await web.Http.GetFromJsonAsync<JsonElement>("/api/pipeline/candidates?tab=review");
-        Assert.Equal("5200", Assert.Single(review.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        var reviewIds = review.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["5200", "5201"], reviewIds);
 
         // Opening a waiting ad hurries its text; an ad with its text, or an unknown one, isn't waiting.
         async Task<bool> Waiting(string id) =>

@@ -37,16 +37,13 @@ export function Banners(props: { show: readonly BannerKind[] }) {
                   <a class="button small primary" href={to("/filters")}>
                     Set up filters
                   </a>
-                  <a class="button small quiet" href={to("/filters/templates")}>
-                    Start from a template
-                  </a>
                   <a class="button small quiet" href={helpHref("filters")}>
                     How filters work
                   </a>
                 </>
               }
             >
-              No ads come in until filters are saved. Choose places and the kinds of job, preview, and save: saving brings in the ads of the last few days, and new ones follow.
+              No ads come in until filters are saved. Choose places and working hours, then save: saving brings in recent ads, and new ones follow.
             </Callout>
           </Show>
           <Show when={has("followups") && status().followUps > 0}>

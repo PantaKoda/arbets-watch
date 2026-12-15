@@ -196,7 +196,6 @@ test("an open ad shows its text near the top, as text, with employer, place, hou
   expect(headings.indexOf("About the job")).toBe(headings.indexOf("Why it is here") + 1);
   expect(document.querySelector(".ad-head-meta")?.textContent).toBe("Lager AB · Göteborg · Heltid");
   expect(document.querySelector(".ad-head .badges")?.textContent).toMatch(/Apply within \d+ days/);
-  expect(document.querySelector(".ad-detail .search-badge")?.textContent).toBe("Warehouse worker");
   expect(document.querySelector<HTMLAnchorElement>(".ad-head a[target=_blank]")!.href).toBe("https://arbetsformedlingen.se/platsbanken/annonser/77");
 });
 
