@@ -1,10 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  TABS, actionsFor, adLink, ageText, bytesText, conceptChoices, dateText, deadlineText, emptyProfile, hideSettingText, isConceptId, linesToList,
-  listToLines, mailLink, normalizeProfile, placeSummary, planLines, profileFileName, profileProblems, ratingText, retentionProblems, setMunicipality,
-  setRegion, stateLabel, tabLabelOf, todayIso, toggleConcept, toggleReason, toggleWorktime, webLink, whenText, placesText, ruleSummaries,
-  changedGroups, profileKey, pageFrom, MAX_SEARCHES, addSearch, changeCount, changedSearches, duplicateSearch, emptySearch, isSearchId, removeSearch,
-  searchSummary, updateSearch,
+  TABS, actionsFor, adLink, ageText, bytesText, changeCount, changedGroups, dateText, deadlineText, emptyProfile, hideSettingText, mailLink,
+  normalizeProfile, pageFrom, placeSummary, placesText, planLines, profileFileName, profileKey, profileProblems, ratingText, retentionProblems,
+  ruleSummaries, setMunicipality, setRegion, stateLabel, tabLabelOf, todayIso, toggleReason, toggleWorktime, webLink, whenText,
 } from "./logic";
 import type { CandidateItem } from "./types";
 
@@ -84,136 +82,39 @@ describe("links", () => {
 });
 
 describe("rules form", () => {
-  test("keyword lines are trimmed, de-duplicated ignoring case, and survive a round trip", () => {
-    expect(linesToList(" Lärare \n\nlärare\nFörskola\r\n  ")).toEqual(["Lärare", "Förskola"]);
-    expect(linesToList(listToLines(["a", "b"]))).toEqual(["a", "b"]);
-    expect(linesToList(undefined)).toEqual([]);
-  });
-
   test("working hours toggle and the last kind can't be switched off", () => {
     expect(toggleWorktime(["full", "none"], "part")).toEqual(["full", "part", "none"]);
     expect(toggleWorktime(["full"], "full")).toEqual(["full"]);
   });
 
-  test("a stored or imported profile is normalized to the form shape and loses unknown fields", () => {
+  test("a stored or imported profile is normalized to places and working hours only and drops legacy/unknown fields", () => {
     const p = normalizeProfile({
-      schema: 2,
+      schema: 1,
       places: { municipalities: ["PVZL_BQT_XtL"] },
-      employmentTypes: { mode: "keepOnly", concepts: [{ id: "kpPX_CNN_gDU", label: "Vanlig anställning" }, { label: "no id" }], active: true },
-      searches: [{ id: "data", name: "Data", occupationFields: { mode: "keepOnly", concepts: [{ id: "apaJ_2ja_LuF", label: "Data/IT" }] }, extra: 1 }],
+      worktime: ["full", "none"],
+      employmentTypes: { mode: "keepOnly", concepts: [{ id: "kpPX_CNN_gDU", label: "Vanlig anställning" }] },
+      excludeEmployers: ["bemanning"],
+      searches: [{ id: "data", name: "Data" }],
       repost: { enabled: false, days: 14 },
       surprise: "<img src=x>",
     });
-    expect(p.places.allSweden).toBe(false);
-    expect(p.places.municipalities).toEqual(["PVZL_BQT_XtL"]);
-    expect(p.employmentTypes).toEqual({ mode: "keepOnly", concepts: [{ id: "kpPX_CNN_gDU", label: "Vanlig anställning" }] });
-    expect(p.searches).toEqual([
-      { ...emptySearch("data", "Data"), occupationFields: { mode: "keepOnly", concepts: [{ id: "apaJ_2ja_LuF", label: "Data/IT" }] } },
-    ]);
-    expect((p as unknown as Record<string, unknown>).surprise).toBeUndefined();
-    expect(p.repost).toEqual({ enabled: false, days: 14 });
-    expect(p.worktime).toEqual(["full", "part", "none"]);
-    expect(normalizeProfile("nonsense")).toEqual(emptyProfile());
-    expect(normalizeProfile({ schema: 2, durations: { mode: "sometimes" } }).durations.mode).toBe("off");
-  });
-
-  test("an old rules file (schema 1) becomes the same shared rules and one search, “My search”", () => {
-    const old = {
-      schema: 1,
-      places: { allSweden: false, regions: ["r-ha"], municipalities: ["m-gbg"] },
+    expect(p).toEqual({
+      schema: 2,
+      places: { allSweden: false, regions: [], municipalities: ["PVZL_BQT_XtL"] },
       worktime: ["full", "none"],
-      occupationFields: { mode: "off", concepts: [] },
-      occupationGroups: { mode: "keepOnly", concepts: [{ id: "DJh5_yyF_hEM", label: "Mjukvaru- och systemutvecklare m.fl." }] },
-      title: { require: ["utvecklare"], exclude: ["senior"] },
-      description: { require: [], exclude: ["konsultuppdrag"] },
-      excludeEmployers: ["bemanning"],
-      dropIfDrivingLicenceRequired: true,
-      dropIfExperienceRequired: false,
-      employmentTypes: { mode: "exclude", concepts: [{ id: "Hour_ly_0001", label: "Behovsanställning" }] },
-      durations: { mode: "off", concepts: [] },
-      repost: { enabled: true, days: 21 },
-    };
-    const p = normalizeProfile(old);
-    expect(p.schema).toBe(2);
-    expect(p).toMatchObject({
-      places: old.places,
-      worktime: old.worktime,
-      excludeEmployers: ["bemanning"],
-      dropIfDrivingLicenceRequired: true,
-      employmentTypes: old.employmentTypes,
-      repost: { enabled: true, days: 21 },
     });
-    expect(p.searches).toEqual([
-      {
-        id: "my-search",
-        name: "My search",
-        occupationFields: { mode: "off", concepts: [] },
-        occupationGroups: old.occupationGroups,
-        title: old.title,
-        description: old.description,
-      },
-    ]);
-    expect(profileProblems(p)).toEqual([]);
-    // Read again (a draft kept in the tab, or a file exported now) it stays the same.
-    expect(normalizeProfile(JSON.parse(JSON.stringify(p)))).toEqual(p);
-
-    // With no occupation or word rules there was nothing to search for: no search, and the shared rules decide alone.
-    expect(normalizeProfile({ schema: 1, places: { allSweden: true }, worktime: ["full"], title: { require: [], exclude: [] } }).searches).toEqual([]);
+    expect(normalizeProfile("nonsense")).toEqual(emptyProfile());
   });
 
-  test("the form flags what the server would refuse", () => {
+  test("the form flags missing places or working hours", () => {
     expect(profileProblems(emptyProfile())).toEqual([]);
     const problems = profileProblems({
-      ...emptyProfile(),
+      schema: 2,
       places: { allSweden: false, regions: [], municipalities: [] },
       worktime: [],
-      durations: { mode: "exclude", concepts: [] },
-      repost: { enabled: true, days: 0 },
-      searches: [{ ...emptySearch("dev", "Dev"), title: { require: ["x".repeat(81)], exclude: [] }, occupationGroups: { mode: "exclude", concepts: [] } }],
     }).join(" ");
-    for (const part of ["place", "working hours", "Durations", "1 to 365", "Dev: Title must contain", "80 characters", "Dev: Occupation groups"]) {
-      expect(problems).toContain(part);
-    }
-  });
-
-  test("searches: names and IDs are unique, there are at most 20, and empty or copied ones can be added", () => {
-    let p = addSearch(emptyProfile(), emptySearch("x", "Python developer"));
-    p = addSearch(p, emptySearch("x", "Python developer"));
-    p = addSearch(p, emptySearch("x", "Lager & Logistik, Göteborg"));
-    expect(p.searches.map((s) => [s.id, s.name])).toEqual([
-      ["python-developer", "Python developer"],
-      ["python-developer-2", "Python developer 2"],
-      ["lager-logistik-goteborg", "Lager & Logistik, Göteborg"],
-    ]);
-    expect(p.searches.every((s) => isSearchId(s.id))).toBe(true);
-    expect(profileProblems(p)).toEqual([]);
-
-    const copy = duplicateSearch({ ...p, searches: [{ ...p.searches[0]!, title: { require: ["python"], exclude: [] } }] }, "python-developer");
-    expect(copy.searches[1]).toMatchObject({ id: "python-developer-copy", name: "Python developer (copy)", title: { require: ["python"], exclude: [] } });
-    expect(removeSearch(p, "python-developer-2").searches.map((s) => s.id)).toEqual(["python-developer", "lager-logistik-goteborg"]);
-    expect(updateSearch(p, "python-developer", (s) => ({ ...s, name: "Py" })).searches[0]!.name).toBe("Py");
-
-    const clash = { ...p, searches: [p.searches[0]!, { ...p.searches[1]!, name: "PYTHON DEVELOPER" }, { ...p.searches[2]!, id: "Bad Id" }] };
-    expect(profileProblems(clash).join(" ")).toContain("Two searches are called “PYTHON DEVELOPER”");
-    expect(profileProblems(clash).join(" ")).toContain("“Bad Id” isn't usable");
-    expect(profileProblems(updateSearch(p, "python-developer", (s) => ({ ...s, name: " " }))).join(" ")).toContain("1 to 60 characters");
-
-    let full = emptyProfile();
-    for (let i = 0; i < MAX_SEARCHES + 2; i++) full = addSearch(full, emptySearch("s", "Search"));
-    expect(full.searches.length).toBe(MAX_SEARCHES);
-    expect(new Set(full.searches.map((s) => s.name)).size).toBe(MAX_SEARCHES);
-    expect(profileProblems({ ...full, searches: [...full.searches, emptySearch("extra", "Extra")] })).toContain("At most 20 searches.");
-  });
-
-  test("concepts: chosen ones never vanish from the choices, and toggling keeps the observed label", () => {
-    const chosen = [{ id: "B", label: "Beta" }];
-    expect(conceptChoices([{ id: "A", label: "Alpha", count: 5 }], chosen).map((c) => [c.id, c.count])).toEqual([["A", 5], ["B", 0]]);
-    const rule = toggleConcept({ mode: "keepOnly", concepts: chosen }, { id: "A", label: "Alpha" }, true);
-    expect(rule.concepts.map((c) => c.id)).toEqual(["B", "A"]);
-    expect(toggleConcept(rule, { id: "B" }, false).concepts.map((c) => c.id)).toEqual(["A"]);
-    expect(isConceptId("apaJ_2ja_LuF")).toBe(true);
-    expect(isConceptId("x y")).toBe(false);
-    expect(isConceptId("<b>")).toBe(false);
+    expect(problems).toContain("place");
+    expect(problems).toContain("working hours");
   });
 
   test("a whole region absorbs its municipalities; a partial choice never selects the region", () => {
@@ -262,59 +163,29 @@ describe("filter overview", () => {
     expect(placesText({ allSweden: false, regions: [], municipalities: ["unknown-id"] }, regions)).toBe("unknown-id");
   });
 
-  test("each shared rule group has a one-line summary, and Off when it lets everything through", () => {
+  test("only places and working hours are summarized", () => {
     const fresh = ruleSummaries(emptyProfile(), regions);
-    expect(fresh.map((s) => s.id)).toEqual(["places", "hours", "employment", "employers", "requirements", "reposts"]);
-    // A new profile lets everything through, except that reposts are marked from the start.
-    expect(fresh.filter((s) => !s.off).map((s) => s.id)).toEqual(["reposts"]);
+    expect(fresh.map((s) => s.id)).toEqual(["places", "hours"]);
+    expect(fresh.filter((s) => !s.off)).toEqual([]);
 
     const p = emptyProfile();
     p.places = { allSweden: false, regions: ["r-ha"], municipalities: ["m-gbg", "m-mdl"] };
     p.worktime = ["full"];
-    p.excludeEmployers = ["Bemanning AB"];
-    p.dropIfDrivingLicenceRequired = true;
-    p.employmentTypes = { mode: "exclude", concepts: [{ id: "a", label: "Behovsanställning" }] };
-    p.repost = { enabled: true, days: 30 };
     const s = Object.fromEntries(ruleSummaries(p, regions).map((r) => [r.id, r.summary]));
     expect(s).toEqual({
       places: "Göteborg, Mölndal, all of Hallands län",
       hours: "Full time",
-      employment: "Employment types: not Behovsanställning",
-      employers: "1 employer left out",
-      requirements: "Drop ads that require a driving licence",
-      reposts: "Marked when posted again within 30 days",
     });
     p.worktime = ["part", "none"];
     expect(ruleSummaries(p, regions)[1]!.summary).toBe("Part time, not given");
   });
 
-  test("each search has a one-line summary", () => {
-    expect(searchSummary(emptySearch("a", "A"))).toBe("No rules: every ad that passes the shared rules");
-    const search = {
-      ...emptySearch("w", "Warehouse"),
-      occupationGroups: { mode: "keepOnly" as const, concepts: [{ id: "a", label: "Lager" }, { id: "b", label: "Truck" }, { id: "c", label: "Terminal" }] },
-      title: { require: [], exclude: ["senior", "chef", "lead"] },
-      description: { require: ["python"], exclude: ["körkort"] },
-    };
-    expect(searchSummary(search)).toBe(
-      "Occupation groups: only Lager, Truck +1 · title: must not have 3 words · text: must have one of 1 word; must not have 1 word",
-    );
-    expect(searchSummary({ ...emptySearch("t", "T"), title: { require: ["x"], exclude: [] } })).toBe("Title: must have one of 1 word");
-  });
-
-  test("the draft's changed groups and searches, and a stable key whatever the order of fields", () => {
-    const saved = { ...emptyProfile(), searches: [emptySearch("a", "A"), emptySearch("b", "B")] };
-    const draft = { ...saved, worktime: ["full" as const], repost: { enabled: true, days: 7 } };
-    expect([...changedGroups(saved, draft)].sort()).toEqual(["hours", "reposts"]);
+  test("changedGroups and profileKey track places and working hours stably", () => {
+    const saved = emptyProfile();
+    const draft = { ...saved, worktime: ["full"] };
+    expect([...changedGroups(saved, draft)]).toEqual(["hours"]);
+    expect(changeCount(saved, draft)).toBe(1);
     expect(changedGroups(saved, emptyProfile()).size).toBe(0);
-    expect(changeCount(saved, draft)).toBe(2);
-
-    const searches = { ...saved, searches: [{ ...emptySearch("a", "A"), title: { require: ["x"], exclude: [] } }, emptySearch("c", "C")] };
-    const changes = changedSearches(saved, searches);
-    expect([...changes.changed].sort()).toEqual(["a", "c"]);
-    expect(changes.removed).toBe(1);
-    expect(changeCount(saved, searches)).toBe(3);
-    expect(changeCount(saved, { ...saved, searches: [...saved.searches].reverse() })).toBe(1);
 
     const reordered = Object.fromEntries(Object.entries(saved).reverse()) as typeof saved;
     expect(profileKey(reordered)).toBe(profileKey(saved));

@@ -146,16 +146,8 @@ if (hosting.PipelineEnabled)
 using var pipelineStoreScope = pipelineStore;
 using var streamHttp = JobStreamClient.CreateHttpClient(userAgent);
 IJobStreamClient streamClient = new JobStreamClient(streamHttp);
-DateTimeOffset? facetsSince = null;
-if (pipelineStore is not null)
-{
-    // The pipeline keeps each mirror ad's facts as they stream past; one full snapshot after it starts doing so fills
-    // them in for the ads already in the mirror.
-    streamClient = new FacetCapturingStreamClient(streamClient, pipelineStore, time, loggers.CreateLogger<FacetCapturingStreamClient>());
-    facetsSince = await pipelineStore.FacetsSinceAsync(time.GetUtcNow()).ConfigureAwait(false);
-}
 
-var options = new SyncOptions { SnapshotDueBefore = facetsSince };
+var options = new SyncOptions();
 var engine = new SyncEngine(store, streamClient, new RequestGate(time, options.MinRequestSpacing), time, options,
     loggers.CreateLogger<SyncEngine>());
 

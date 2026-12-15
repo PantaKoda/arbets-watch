@@ -141,18 +141,17 @@ public sealed class PipelineTests
     }
 
     [Fact]
-    public async Task Details_decide_the_ad_and_are_retried_when_jobsearch_lags()
+    public async Task Details_complete_the_ad_and_are_retried_when_jobsearch_lags()
     {
-        await using var h = await StartedAsync(GothenburgProfile with { DropIfExperienceRequired = true });
+        await using var h = await StartedAsync(GothenburgProfile);
         h.Time.Advance(TimeSpan.FromMinutes(5));
         await h.ArriveAsync(Ad("400"), Ad("401"));
         await h.Service.FeedAsync();
-        h.Facts.Known["400"] = FactsFor("400", experience: true);
+        h.Facts.Known["400"] = FactsFor("400");
 
         await h.Service.FetchDetailsAsync();
 
-        var dropped = await h.GetAsync("400");
-        Assert.Equal((States.Filtered, "experience"), (dropped.State, dropped.DecisionRule));
+        Assert.Equal((States.New, "kept"), ((await h.GetAsync("400")).State, (await h.GetAsync("400")).DecisionRule));
         Assert.Equal(1, (await h.GetAsync("401")).DetailsAttempts);
         Assert.Equal(States.Pending, (await h.GetAsync("401")).State);
 
@@ -164,7 +163,7 @@ public sealed class PipelineTests
     }
 
     [Fact]
-    public async Task An_ad_jobsearch_never_has_is_decided_on_the_cache_fields_and_says_so()
+    public async Task An_ad_jobsearch_never_has_is_still_decided_on_places_and_hours()
     {
         await using var h = await StartedAsync();
         h.Time.Advance(TimeSpan.FromMinutes(5));
@@ -179,28 +178,6 @@ public sealed class PipelineTests
 
         var c = await h.GetAsync("500");
         Assert.Equal(("missing", States.New), (c.DetailsStatus, c.State));
-        Assert.Contains("details couldn't be fetched", c.DecisionReason, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task A_repost_within_the_window_becomes_a_duplicate_of_the_first()
-    {
-        await using var h = await WithArrivalsAsync(null, "600");
-        h.Time.Advance(TimeSpan.FromDays(3));
-        h.Facts.Known["601"] = FactsFor("601", headline: "SYSTEMUTVECKLARE!", org: OrgFor("600"));
-        await h.ArriveAsync(Ad("601", published: h.Time.Now));
-        await h.SettleAsync();
-
-        var repost = await h.GetAsync("601");
-        Assert.Equal((States.Duplicate, "600"), (repost.State, repost.DuplicateOf));
-        Assert.Equal(States.New, (await h.GetAsync("600")).State);
-
-        // Outside the window it is a new ad again.
-        h.Time.Advance(TimeSpan.FromDays(40));
-        h.Facts.Known["602"] = FactsFor("602", org: OrgFor("600"));
-        await h.ArriveAsync(Ad("602", published: h.Time.Now));
-        await h.SettleAsync();
-        Assert.Equal(States.New, (await h.GetAsync("602")).State);
     }
 
     // ---- Preview and re-run -------------------------------------------------------------------------
@@ -208,19 +185,18 @@ public sealed class PipelineTests
     [Fact]
     public async Task The_preview_shows_exactly_what_saving_and_re_running_then_does()
     {
-        await using var h = await WithArrivalsAsync(null, "700", "701", "702", "703");
-        h.Facts.Known["701"] = FactsFor("701", headline: "Senior systemutvecklare");
-        await h.Store.SetMetaAsync("noop", "1");
-
-        // 701's stored title is the cache's; give it a senior title through a fresh arrival instead.
+        await using var h = await StartedAsync(GothenburgProfile with { Places = new PlaceChoice { AllSweden = true }, Worktime = ["full", "part", "none"] });
         h.Time.Advance(TimeSpan.FromMinutes(1));
-        h.Facts.Known["704"] = FactsFor("704", headline: "Senior utvecklare", org: "5561111111");
-        await h.ArriveAsync(Ad("704", headline: "Senior utvecklare", published: h.Time.Now));
-        h.Facts.Known["705"] = FactsFor("705", field: Healthcare, fieldLabel: "Hälso- och sjukvård", org: "5562222222");
-        await h.ArriveAsync(Ad("705", headline: "Sjuksköterska", published: h.Time.Now));
+        h.Facts.Known["700"] = FactsFor("700");
+        h.Facts.Known["704"] = FactsFor("704");
+        h.Facts.Known["705"] = FactsFor("705");
+        await h.ArriveAsync(
+            Ad("700", municipality: Goteborg, worktime: FullTime, published: h.Time.Now),
+            Ad("704", municipality: Malmo, worktime: FullTime, published: h.Time.Now),
+            Ad("705", municipality: Goteborg, worktime: PartTime, published: h.Time.Now));
         await h.SettleAsync();
 
-        var draft = GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["senior"] }, fields: new ConceptRule { Mode = ConceptMode.KeepOnly, Concepts = [new Concept(DataIt, "Data/IT")] });
+        var draft = GothenburgProfile with { Worktime = ["full"] };
         Assert.True(WatchProfile.TryNormalize(draft, Places, out draft, out _));
         var before = await h.Store.CountStatesAsync();
 
@@ -228,8 +204,8 @@ public sealed class PipelineTests
 
         // Nothing changed yet.
         Assert.Equal(before, await h.Store.CountStatesAsync());
-        Assert.Equal(1, preview.PerRule.Single(r => r.Rule == "titleExclude").Count);
-        Assert.Equal(1, preview.PerRule.Single(r => r.Rule == "occupationField").Count);
+        Assert.Equal(1, preview.PerRule.Single(r => r.Rule == "places").Count);
+        Assert.Equal(1, preview.PerRule.Single(r => r.Rule == "worktime").Count);
 
         await h.SaveProfileAsync(draft);
         var (changed, _) = await h.Service.RerunAsync(7);
@@ -244,23 +220,24 @@ public sealed class PipelineTests
         }
 
         Assert.Equal(States.Filtered, (await h.GetAsync("704")).State);
-        Assert.Equal("occupationField", (await h.GetAsync("705")).DecisionRule);
-        Assert.Contains(preview.DroppedSamples, s => s.Id == "704" && s.Rule == "titleExclude");
+        Assert.Equal("places", (await h.GetAsync("704")).DecisionRule);
+        Assert.Equal("worktime", (await h.GetAsync("705")).DecisionRule);
+        Assert.Contains(preview.DroppedSamples, s => s.Id == "704" && s.Rule == "places");
     }
 
     [Fact]
     public async Task The_preview_estimates_earlier_ads_that_never_entered_the_inbox_without_changing_anything()
     {
         await using var h = await StartedAsync();
-        var draft = GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] });
+        var draft = GothenburgProfile;
         Assert.True(WatchProfile.TryNormalize(draft, Places, out draft, out _));
 
         var preview = await h.Service.PreviewAsync(draft, 7);
 
         // 100 and 101 are the Göteborg baseline; 102 (Malmö) is outside the places and isn't counted at all.
         Assert.Equal(2, preview.Earlier.Ads);
-        Assert.Equal(0, preview.Earlier.Kept);
-        Assert.Equal(("titleExclude", 2), Assert.Single(preview.Earlier.PerRule));
+        Assert.Equal(2, preview.Earlier.Kept);
+        Assert.Empty(preview.Earlier.PerRule);
         Assert.Null(await h.Store.GetAsync("100"));
         Assert.Empty(h.Facts.Requested);
     }
@@ -271,7 +248,7 @@ public sealed class PipelineTests
         await using var h = await WithArrivalsAsync(null, "800", "801");
         await h.Store.ActAsync("801", "prepare", 1, h.Time.Now);
 
-        await h.SaveProfileAsync(GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] }));
+        await h.SaveProfileAsync(GothenburgProfile with { Places = new PlaceChoice { Municipalities = [Malmo] } });
         Assert.Equal(States.New, (await h.GetAsync("800")).State);
 
         await h.Service.RerunAsync(7);
@@ -406,17 +383,15 @@ public sealed class PipelineTests
     [Fact]
     public async Task Should_have_been_kept_records_the_responsible_rule_and_moves_the_ad_to_review()
     {
-        await using var h = await StartedAsync(GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] }));
-        h.Time.Advance(TimeSpan.FromMinutes(5));
-        h.Facts.Known["960"] = FactsFor("960");
-        await h.ArriveAsync(Ad("960", published: h.Time.Now));
-        await h.SettleAsync();
+        await using var h = await WithArrivalsAsync(GothenburgProfile, "960");
+        await h.SaveProfileAsync(GothenburgProfile with { Places = new PlaceChoice { Municipalities = [Malmo] } });
+        await h.Service.RerunAsync(7);
         Assert.Equal(States.Filtered, (await h.GetAsync("960")).State);
 
         Assert.Equal(ActionResult.Done, await h.Store.ActAsync("960", "keep", 1, h.Time.Now));
 
         var c = await h.GetAsync("960");
-        Assert.Equal((States.New, "titleExclude"), (c.State, c.DecisionRule));
+        Assert.Equal((States.New, "places"), (c.State, c.DecisionRule));
         Assert.NotNull(c.CorrectedUtc);
         Assert.Equal(1, (await h.Store.CountRowsAsync())["corrections"]);
 
@@ -464,11 +439,9 @@ public sealed class PipelineTests
     [Fact]
     public async Task Pruning_waits_for_an_export_unless_told_otherwise()
     {
-        await using var h = await StartedAsync(GothenburgProfile.WithSearch(title: new KeywordRule { Exclude = ["system"] }));
-        h.Time.Advance(TimeSpan.FromMinutes(5));
-        h.Facts.Known["990"] = FactsFor("990");
-        await h.ArriveAsync(Ad("990", published: h.Time.Now));
-        await h.SettleAsync();
+        await using var h = await WithArrivalsAsync(GothenburgProfile, "990");
+        await h.SaveProfileAsync(GothenburgProfile with { Places = new PlaceChoice { Municipalities = [Malmo] } });
+        await h.Service.RerunAsync(7);
         h.Time.Advance(TimeSpan.FromDays(31));
         var policy = new RetentionPolicy();
 

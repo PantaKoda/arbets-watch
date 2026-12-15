@@ -266,33 +266,6 @@ export interface PlaceRegion {
   municipalities: Concept[];
 }
 
-export type ConceptMode = "off" | "keepOnly" | "exclude";
-
-export interface ConceptRule {
-  mode: ConceptMode;
-  concepts: Concept[];
-}
-
-/** The concept rules shared by every search (kind of employment) and those each search has (kind of job). */
-export type SharedConceptKey = "employmentTypes" | "durations";
-export type SearchConceptKey = "occupationFields" | "occupationGroups";
-export type ConceptRuleKey = SharedConceptKey | SearchConceptKey;
-
-export interface KeywordRule {
-  require: string[];
-  exclude: string[];
-}
-
-/** One job search: what kind of job, by occupation and words. An ad is kept when it passes the shared rules and any search. */
-export interface Search {
-  id: string;
-  name: string;
-  occupationFields: ConceptRule;
-  occupationGroups: ConceptRule;
-  title: KeywordRule;
-  description: KeywordRule;
-}
-
 export interface SearchMatch {
   id: string;
   name: string;
@@ -308,13 +281,6 @@ export interface Profile {
   schema: 2;
   places: Places;
   worktime: string[];
-  excludeEmployers: string[];
-  dropIfDrivingLicenceRequired: boolean;
-  dropIfExperienceRequired: boolean;
-  employmentTypes: ConceptRule;
-  durations: ConceptRule;
-  repost: { enabled: boolean; days: number };
-  searches: Search[];
 }
 
 export interface ProfileAnswer {
@@ -322,10 +288,6 @@ export interface ProfileAnswer {
   savedUtc?: string;
   profile?: unknown;
   rules: { id: string; name: string }[];
-}
-
-export interface ObservedConcept extends Concept {
-  count: number;
 }
 
 export interface PreviewSample {

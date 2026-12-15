@@ -288,16 +288,6 @@ internal static partial class PipelineApi
 
             return Results.Json(BringInJson(await pipeline.RerunAsync(body.Days, ct).ConfigureAwait(false)));
         });
-        api.MapGet("/occupations", async (HttpRequest request, CancellationToken ct) =>
-        {
-            if (!TryInt(request.Query["days"], 30, 1, 400, out var days))
-            {
-                return BadRequest("Days out of range.");
-            }
-
-            var seen = await pipeline.Store.ObservedConceptsAsync(deps.Time.GetUtcNow().AddDays(-days), ct).ConfigureAwait(false);
-            return Results.Json(seen.ToDictionary(k => k.Key, k => k.Value.Select(c => new { id = c.Concept.Id, label = c.Concept.Label, count = c.Count })));
-        });
 
         api.MapGet("/storage", (CancellationToken ct) => StorageAsync(deps, pipeline, ct));
         api.MapGet("/storage/clear-preview", async (HttpRequest request, CancellationToken ct) =>

@@ -2,7 +2,7 @@
 import type {
   BringIn,
   Status,
-  CandidateItem, ConceptRule, ConceptRuleKey, KeywordRule, ObservedConcept, Places, Profile, PrunePlan, RetentionPolicy, Search, SearchConceptKey, SharedConceptKey,
+  CandidateItem, Places, Profile, PrunePlan, RetentionPolicy,
 } from "./types";
 
 const STOCKHOLM = "Europe/Stockholm";
@@ -277,32 +277,11 @@ export function mailLink(email: string | undefined, subject?: string): string | 
 
 // ---- Rules (profile) <-> form ------------------------------------------------------------------------------------
 
-export const MAX_LIST_ITEMS = 100;
-export const MAX_KEYWORD = 80;
 export const WORKTIMES = [
   { id: "full", label: "Full time" },
   { id: "part", label: "Part time" },
   { id: "none", label: "Not given" },
 ] as const;
-
-/** One keyword or name per line; blank lines and repeats (ignoring case) dropped. */
-export function linesToList(text: string | undefined): string[] {
-  const seen = new Set<string>();
-  const list: string[] = [];
-  for (const raw of String(text ?? "").split(/\r?\n/)) {
-    const line = raw.trim();
-    const key = line.toLocaleLowerCase("sv-SE");
-    if (line && !seen.has(key)) {
-      seen.add(key);
-      list.push(line);
-    }
-  }
-  return list;
-}
-
-export function listToLines(list: readonly string[] | undefined): string {
-  return (list ?? []).join("\n");
-}
 
 /** Toggles one kind of working hours; the last one can't be switched off. */
 export function toggleWorktime(list: readonly string[], id: string): string[] {
@@ -316,46 +295,11 @@ export function toggleWorktime(list: readonly string[], id: string): string[] {
   return WORKTIMES.map((w) => w.id).filter((w) => set.has(w));
 }
 
-export const CONCEPT_RULE_KEYS: readonly ConceptRuleKey[] = ["occupationFields", "occupationGroups", "employmentTypes", "durations"];
-/** Kind of employment: shared by every search. */
-export const SHARED_CONCEPT_KEYS: readonly SharedConceptKey[] = ["employmentTypes", "durations"];
-/** Kind of job: each search has its own. */
-export const SEARCH_CONCEPT_KEYS: readonly SearchConceptKey[] = ["occupationFields", "occupationGroups"];
-
-export const MAX_SEARCHES = 20;
-export const MAX_SEARCH_NAME = 60;
-/** The name a single rule set from before searches is given (as the server names it). */
-export const LEGACY_SEARCH = { id: "my-search", name: "My search" } as const;
-
-const CONCEPT_NAMES: Record<ConceptRuleKey, string> = {
-  occupationFields: "Occupation fields",
-  occupationGroups: "Occupation groups",
-  employmentTypes: "Employment types",
-  durations: "Durations",
-};
-
-export function conceptRuleName(key: ConceptRuleKey): string {
-  return CONCEPT_NAMES[key];
-}
-
-const offRule = (): ConceptRule => ({ mode: "off", concepts: [] });
-
-export function emptySearch(id: string, name: string): Search {
-  return { id, name, occupationFields: offRule(), occupationGroups: offRule(), title: { require: [], exclude: [] }, description: { require: [], exclude: [] } };
-}
-
 export function emptyProfile(): Profile {
   return {
     schema: 2,
     places: { allSweden: true, regions: [], municipalities: [] },
     worktime: ["full", "part", "none"],
-    excludeEmployers: [],
-    dropIfDrivingLicenceRequired: false,
-    dropIfExperienceRequired: false,
-    employmentTypes: offRule(),
-    durations: offRule(),
-    repost: { enabled: true, days: 30 },
-    searches: [],
   };
 }
 
@@ -369,134 +313,20 @@ function obj(value: unknown): Loose {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-function conceptRule(value: unknown): ConceptRule {
-  const rule = obj(value) ?? {};
-  const mode = rule.mode === "keepOnly" || rule.mode === "exclude" ? rule.mode : "off";
-  const concepts = Array.isArray(rule.concepts)
-    ? rule.concepts
-        .map(obj)
-        .filter((c): c is Record<string, unknown> => c !== undefined && typeof c.id === "string")
-        .map((c) => ({ id: c.id as string, label: typeof c.label === "string" ? c.label : (c.id as string) }))
-    : [];
-  return { mode, concepts };
-}
-
-function keywordRule(value: unknown): KeywordRule {
-  const rule = obj(value);
-  return { require: strings(rule?.require), exclude: strings(rule?.exclude) };
-}
-
-/** A search from a stored, imported or template object; the ID and name are kept as given (the checks name bad ones). */
-export function normalizeSearch(input: unknown, fallbackId = "search", fallbackName = "Search"): Search {
-  const s = obj(input) ?? {};
-  return {
-    id: typeof s.id === "string" ? s.id : fallbackId,
-    name: typeof s.name === "string" ? s.name : fallbackName,
-    occupationFields: conceptRule(s.occupationFields),
-    occupationGroups: conceptRule(s.occupationGroups),
-    title: keywordRule(s.title),
-    description: keywordRule(s.description),
-  };
-}
-
-/** Whether a search narrows anything: one with no rules keeps every ad that passes the shared rules. */
-export function searchIsEmpty(s: Search): boolean {
-  const used = (r: ConceptRule) => r.mode !== "off" || r.concepts.length > 0;
-  const words = (r: KeywordRule) => r.require.length > 0 || r.exclude.length > 0;
-  return !used(s.occupationFields) && !used(s.occupationGroups) && !words(s.title) && !words(s.description);
-}
-
 /**
- * Takes a stored or imported profile into the form's shape; unknown fields are dropped, missing ones defaulted. A
- * schema 1 profile (saved or exported before searches) becomes the same shared rules plus one search, "My search",
- * holding its occupation and word rules, as the server reads it; with no such rules it has no search.
+ * Takes a stored or imported profile into the hard-filter shape (places and working hours only). Older schema 1 and
+ * schema 2 profiles with legacy soft-filter fields are read safely without losing their places or working hours.
  */
 export function normalizeProfile(input: unknown): Profile {
   const base = emptyProfile();
   const p = obj(input);
   if (!p) return base;
   const places = obj(p.places) ?? {};
-  const repost = obj(p.repost);
-  let searches: Search[];
-  if (p.schema === 2 || Array.isArray(p.searches)) {
-    searches = (Array.isArray(p.searches) ? p.searches : []).map((s, i) => normalizeSearch(s, `search-${i + 1}`, `Search ${i + 1}`));
-  } else {
-    const legacy = normalizeSearch({ ...p, id: LEGACY_SEARCH.id, name: LEGACY_SEARCH.name });
-    searches = searchIsEmpty(legacy) ? [] : [legacy];
-  }
   return {
-    ...base,
+    schema: 2,
     places: { allSweden: places.allSweden === true, regions: strings(places.regions), municipalities: strings(places.municipalities) },
     worktime: Array.isArray(p.worktime) ? strings(p.worktime) : base.worktime,
-    excludeEmployers: strings(p.excludeEmployers),
-    dropIfDrivingLicenceRequired: p.dropIfDrivingLicenceRequired === true,
-    dropIfExperienceRequired: p.dropIfExperienceRequired === true,
-    employmentTypes: conceptRule(p.employmentTypes),
-    durations: conceptRule(p.durations),
-    repost: {
-      enabled: repost?.enabled !== false,
-      days: Number.isInteger(repost?.days) ? (repost!.days as number) : base.repost.days,
-    },
-    searches,
   };
-}
-
-const SEARCH_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-
-/** A search ID as the server writes them: lower-case letters, digits and "-". */
-export function isSearchId(text: string): boolean {
-  return SEARCH_ID.test(text);
-}
-
-/** A search's address and stored ID from its name: "Python developer" → "python-developer", unique among `taken`. */
-export function searchIdFor(name: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
-  const slug =
-    name
-      .toLocaleLowerCase("sv-SE")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 32)
-      .replace(/-+$/, "") || "search";
-  if (!used.has(slug)) return slug;
-  for (let n = 2; ; n++) {
-    if (!used.has(`${slug}-${n}`)) return `${slug}-${n}`;
-  }
-}
-
-/** A name not yet used (ignoring case): "Warehouse", then "Warehouse 2". */
-export function uniqueSearchName(name: string, searches: readonly Search[]): string {
-  const taken = new Set(searches.map((s) => s.name.trim().toLocaleLowerCase("sv-SE")));
-  const base = name.trim().slice(0, MAX_SEARCH_NAME - 3) || "Search";
-  if (!taken.has(base.toLocaleLowerCase("sv-SE"))) return base;
-  for (let n = 2; ; n++) {
-    const next = `${base} ${n}`;
-    if (!taken.has(next.toLocaleLowerCase("sv-SE"))) return next;
-  }
-}
-
-/** Adds a search with a fresh ID and name; nothing happens past the limit. */
-export function addSearch(profile: Profile, search: Search): Profile {
-  if (profile.searches.length >= MAX_SEARCHES) return profile;
-  const name = uniqueSearchName(search.name, profile.searches);
-  const id = searchIdFor(name, profile.searches.map((s) => s.id));
-  return { ...profile, searches: [...profile.searches, { ...search, id, name }] };
-}
-
-export function updateSearch(profile: Profile, id: string, update: (s: Search) => Search): Profile {
-  return { ...profile, searches: profile.searches.map((s) => (s.id === id ? update(s) : s)) };
-}
-
-export function removeSearch(profile: Profile, id: string): Profile {
-  return { ...profile, searches: profile.searches.filter((s) => s.id !== id) };
-}
-
-/** A copy named "… (copy)", added after the others. */
-export function duplicateSearch(profile: Profile, id: string): Profile {
-  const s = profile.searches.find((x) => x.id === id);
-  return s ? addSearch(profile, { ...structuredClone(s), name: `${s.name} (copy)` }) : profile;
 }
 
 /** The same checks the server makes, so the form can point at the problem before sending. Empty means acceptable. */
@@ -505,64 +335,7 @@ export function profileProblems(profile: Profile): string[] {
   const p = profile.places;
   if (!p.allSweden && p.regions.length === 0 && p.municipalities.length === 0) problems.push("Choose at least one place.");
   if (profile.worktime.length === 0) problems.push("Choose at least one kind of working hours.");
-  const lists = (prefix: string, entries: [string, string[]][]) => {
-    for (const [name, list] of entries) {
-      if (list.length > MAX_LIST_ITEMS) problems.push(`${prefix}${name}: at most ${MAX_LIST_ITEMS} lines.`);
-      const long = list.find((k) => k.length > MAX_KEYWORD);
-      if (long) problems.push(`${prefix}${name}: “${long.slice(0, 20)}…” is longer than ${MAX_KEYWORD} characters.`);
-    }
-  };
-  const concepts = (prefix: string, rules: [ConceptRuleKey, ConceptRule][]) => {
-    for (const [key, rule] of rules) {
-      if (rule.concepts.length > MAX_LIST_ITEMS) problems.push(`${prefix}${conceptRuleName(key)}: at most ${MAX_LIST_ITEMS}.`);
-      if (rule.mode !== "off" && rule.concepts.length === 0) problems.push(`${prefix}${conceptRuleName(key)}: pick at least one, or switch the rule off.`);
-    }
-  };
-  lists("", [["Employers to exclude", profile.excludeEmployers]]);
-  concepts("", SHARED_CONCEPT_KEYS.map((k) => [k, profile[k]]));
-  if (profile.repost.enabled && !(profile.repost.days >= 1 && profile.repost.days <= 365)) problems.push("Reposts: the window is 1 to 365 days.");
-
-  if (profile.searches.length > MAX_SEARCHES) problems.push(`At most ${MAX_SEARCHES} searches.`);
-  const names = new Set<string>();
-  const ids = new Set<string>();
-  for (const s of profile.searches) {
-    const name = s.name.trim();
-    const prefix = `${name || "A search"}: `;
-    if (name.length === 0 || name.length > MAX_SEARCH_NAME) problems.push(`Every search needs a name of 1 to ${MAX_SEARCH_NAME} characters.`);
-    else if (names.has(name.toLocaleLowerCase("sv-SE"))) problems.push(`Two searches are called “${name}”: give each its own name.`);
-    names.add(name.toLocaleLowerCase("sv-SE"));
-    if (!SEARCH_ID.test(s.id) || ids.has(s.id)) problems.push(`${prefix}its ID “${s.id.slice(0, 40)}” isn't usable; duplicate the search and remove this one.`);
-    ids.add(s.id);
-    lists(prefix, [
-      ["Title must contain", s.title.require],
-      ["Title must not contain", s.title.exclude],
-      ["Description must contain", s.description.require],
-      ["Description must not contain", s.description.exclude],
-    ]);
-    concepts(prefix, SEARCH_CONCEPT_KEYS.map((k) => [k, s[k]]));
-  }
   return problems;
-}
-
-/** Concept IDs as the taxonomy writes them; anything else is refused before it reaches the server. */
-export function isConceptId(text: string): boolean {
-  return /^[0-9A-Za-z_-]{1,40}$/.test(text);
-}
-
-/** Adds or removes one concept; the label of an observed concept wins over a hand-typed ID. */
-export function toggleConcept(rule: ConceptRule, concept: { id: string; label?: string }, on: boolean): ConceptRule {
-  const others = rule.concepts.filter((c) => c.id !== concept.id);
-  return { ...rule, concepts: on ? [...others, { id: concept.id, label: concept.label || concept.id }] : others };
-}
-
-/** Concepts seen in recent ads (most common first), then chosen ones no longer seen, so a choice never vanishes. */
-export function conceptChoices(observed: readonly ObservedConcept[] | undefined, chosen: readonly { id: string; label: string }[]): ObservedConcept[] {
-  const seen = (observed ?? []).map((c) => ({ id: c.id, label: c.label, count: c.count }));
-  const ids = new Set(seen.map((c) => c.id));
-  for (const c of chosen) {
-    if (!ids.has(c.id)) seen.push({ id: c.id, label: c.label, count: 0 });
-  }
-  return seen;
 }
 
 // ---- Places (the rules of PlaceSelection in Core) ------------------------------------------------------------------
@@ -618,7 +391,7 @@ export function profileKey(profile: Profile): string {
   return JSON.stringify(sort(profile));
 }
 
-export type RuleGroupId = "places" | "hours" | "employment" | "employers" | "requirements" | "reposts";
+export type RuleGroupId = "places" | "hours";
 
 export interface RuleSummary {
   id: RuleGroupId;
@@ -647,45 +420,9 @@ export function placesText(places: Places, regions: RegionList, maxNames = 4): s
   return (more > 0 ? `${text} and ${more} more` : text).replace(/^all/, "All");
 }
 
-function words(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-export function wordRuleText(rule: KeywordRule): string {
-  const parts: string[] = [];
-  if (rule.require.length > 0) parts.push(`must have one of ${words(rule.require.length, "word", "words")}`);
-  if (rule.exclude.length > 0) parts.push(`must not have ${words(rule.exclude.length, "word", "words")}`);
-  return parts.length === 0 ? "Off" : parts.join("; ").replace(/^m/, "M");
-}
-
-function conceptText(key: ConceptRuleKey, rule: ConceptRule, maxNames = 2): string {
-  const names = rule.concepts.map((c) => c.label);
-  const shown = names.length <= maxNames ? names.join(", ") : `${names.slice(0, maxNames).join(", ")} +${names.length - maxNames}`;
-  return `${rule.mode === "keepOnly" ? "only" : "not"} ${shown || conceptRuleName(key).toLowerCase()}`;
-}
-
-/** One line on what a search keeps: "Occupation groups: only Lagerpersonal · title: must have one of 3 words". */
-export function searchSummary(s: Search): string {
-  if (searchIsEmpty(s)) return "No rules: every ad that passes the shared rules";
-  const parts: string[] = [];
-  for (const key of SEARCH_CONCEPT_KEYS) {
-    if (s[key].mode !== "off") parts.push(`${conceptRuleName(key)}: ${conceptText(key, s[key])}`);
-  }
-  const title = wordRuleText(s.title);
-  const description = wordRuleText(s.description);
-  if (title !== "Off") parts.push(`title: ${title.toLowerCase()}`);
-  if (description !== "Off") parts.push(`text: ${description.toLowerCase()}`);
-  return parts.join(" · ").replace(/^t/, "T");
-}
-
-/** One line per shared rule group, for the Filters overview. */
+/** One line per hard filter, for the Filters screen and Preview. */
 export function ruleSummaries(profile: Profile, regions: RegionList): RuleSummary[] {
   const hours = WORKTIMES.filter((w) => profile.worktime.includes(w.id)).map((w) => w.label);
-  const employment = SHARED_CONCEPT_KEYS.filter((k) => profile[k].mode !== "off").map((k) => `${conceptRuleName(k)}: ${conceptText(k, profile[k])}`);
-  const requirements = [
-    profile.dropIfDrivingLicenceRequired ? "a driving licence" : "",
-    profile.dropIfExperienceRequired ? "experience" : "",
-  ].filter(Boolean);
   return [
     { id: "places", label: "Places", summary: placesText(profile.places, regions), off: profile.places.allSweden },
     {
@@ -694,38 +431,15 @@ export function ruleSummaries(profile: Profile, regions: RegionList): RuleSummar
       summary: hours.length === WORKTIMES.length ? "Any" : hours.join(", ").replace(/(?<=, )\w/g, (c) => c.toLowerCase()),
       off: hours.length === WORKTIMES.length,
     },
-    { id: "employment", label: "Employment type and duration", summary: employment.length === 0 ? "Any" : employment.join(" · "), off: employment.length === 0 },
-    {
-      id: "employers",
-      label: "Employers",
-      summary: profile.excludeEmployers.length === 0 ? "Off" : `${words(profile.excludeEmployers.length, "employer", "employers")} left out`,
-      off: profile.excludeEmployers.length === 0,
-    },
-    {
-      id: "requirements",
-      label: "Requirements",
-      summary: requirements.length === 0 ? "Off" : `Drop ads that require ${requirements.join(" or ")}`,
-      off: requirements.length === 0,
-    },
-    {
-      id: "reposts",
-      label: "Reposts",
-      summary: profile.repost.enabled ? `Marked when posted again within ${words(profile.repost.days, "day", "days")}` : "Off",
-      off: !profile.repost.enabled,
-    },
   ];
 }
 
 const GROUP_FIELDS: Record<RuleGroupId, readonly (keyof Profile)[]> = {
   places: ["places"],
   hours: ["worktime"],
-  employment: ["employmentTypes", "durations"],
-  employers: ["excludeEmployers"],
-  requirements: ["dropIfDrivingLicenceRequired", "dropIfExperienceRequired"],
-  reposts: ["repost"],
 };
 
-/** The shared rule groups a draft changes, compared with the saved rules. */
+/** The hard filter groups a draft changes, compared with the saved rules. */
 export function changedGroups(saved: Profile, draft: Profile): Set<RuleGroupId> {
   const changed = new Set<RuleGroupId>();
   for (const [group, fields] of Object.entries(GROUP_FIELDS) as [RuleGroupId, readonly (keyof Profile)[]][]) {
@@ -735,20 +449,9 @@ export function changedGroups(saved: Profile, draft: Profile): Set<RuleGroupId> 
   return changed;
 }
 
-/** The searches a draft adds or changes (by ID), and how many saved ones it removes. */
-export function changedSearches(saved: Profile, draft: Profile): { changed: Set<string>; removed: number } {
-  const before = new Map(saved.searches.map((s) => [s.id, profileKey(s as unknown as Profile)]));
-  const changed = new Set(draft.searches.filter((s) => before.get(s.id) !== profileKey(s as unknown as Profile)).map((s) => s.id));
-  const kept = new Set(draft.searches.map((s) => s.id));
-  return { changed, removed: saved.searches.filter((s) => !kept.has(s.id)).length };
-}
-
-/** How many parts of the rules a draft changes: shared groups, plus searches added, changed or removed. */
+/** How many filter groups a draft changes. */
 export function changeCount(saved: Profile, draft: Profile): number {
-  const searches = changedSearches(saved, draft);
-  const order = profileKey(saved.searches.map((s) => s.id) as unknown as Profile) !== profileKey(draft.searches.map((s) => s.id) as unknown as Profile);
-  const searchChanges = searches.changed.size + searches.removed;
-  return changedGroups(saved, draft).size + (searchChanges > 0 ? searchChanges : order ? 1 : 0);
+  return changedGroups(saved, draft).size;
 }
 
 /** A page number from the address: whole numbers from 1, anything else is page 1. */

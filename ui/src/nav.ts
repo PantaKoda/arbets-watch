@@ -52,12 +52,12 @@ export const NAV: readonly NavEntry[] = [
     id: "filters",
     label: "Filters",
     href: to("/filters"),
-    hint: "Places, working hours and what kind of job to watch.",
+    hint: "Places and working hours.",
     items: [
-      { label: "Filters", href: to("/filters"), hint: "Places, hours, searches and optional rules on one page." },
-      { label: "Templates", href: to("/filters/templates"), hint: "Example searches for common jobs; add several at once." },
+      { label: "Filters", href: to("/filters"), hint: "Places and working hours." },
       { label: "Preview", href: to("/filters/preview"), hint: "Test changes on recent ads." },
-      { label: "Import or export", href: to("/filters/file"), hint: "Rules as a file." },
+      { label: "Re-run on earlier ads", href: to("/filters/rerun"), hint: "Decide recent ads again with the saved filters." },
+      { label: "Import or export", href: to("/filters/file"), hint: "Filters as a file." },
     ],
   },
   {
